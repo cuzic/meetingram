@@ -406,6 +406,11 @@ async fn execute(
                 cloud_long_run_width = data.long_run_width,
                 "scripted discussion map timing"
             );
+            // The retry must have widened the figure: 0 is a failed render, 940 the
+            // default width (no retry happened) (PR #47 review m2).
+            if data.long_run_width <= 940 {
+                return Err("diagram_long_run_not_widened");
+            }
             if data.fast_30 < 9 || data.fast_100 < 9 || data.longest_task > 500 {
                 return Err("diagram_timing_limit");
             }
