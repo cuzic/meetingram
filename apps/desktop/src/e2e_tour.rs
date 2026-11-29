@@ -312,6 +312,7 @@ async fn execute(
                 fast_30: u32,
                 fast_100: u32,
                 longest_task: u32,
+                long_run_width: u32,
             }
             let data = tokio::time::timeout(
                 STEP_TIMEOUT,
@@ -324,6 +325,7 @@ async fn execute(
                 fast_30 = data.fast_30,
                 fast_100 = data.fast_100,
                 longest_task_ms = data.longest_task,
+                cloud_long_run_width = data.long_run_width,
                 "scripted discussion map timing"
             );
             if data.fast_30 < 9 || data.fast_100 < 9 || data.longest_task > 500 {

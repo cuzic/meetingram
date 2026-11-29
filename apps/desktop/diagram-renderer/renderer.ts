@@ -33,6 +33,11 @@ type Request = { version: 2; kind: 'map'; root: Branch } | { version: 2; kind: '
 // svg-diagram's cloud() takes at most 120 UTF-16 units per box and 12 assumptions.
 const CLOUD_UNITS = 120;
 const CLOUD_ASSUMPTIONS = 12;
+// svg-diagram's cloud has boxes of at most (width - 220) / 3 px and does not break
+// a long unbroken run (a URL, an identifier), so such a run overlaps its neighbour
+// and the render fails. A failed render is tried again on a wider figure; the first
+// width that renders is used (ADR 0006 round 1 m1).
+const CLOUD_WIDTHS = [940, 1400, 2000, 3000] as const;
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
@@ -102,21 +107,27 @@ async function render(request: Request) {
     await document.fonts.ready;
     const measure = svgMeasurer();
     try {
-      let figure;
-      if (cleanCloud) {
-        const { a, b, c, d, d2, assumptions } = cleanCloud;
-        figure = diagram({ title: '対立解消図', appearance: 'light', theme: 'blue', wrap: 'bunsetsu-soft' })
-          .add(cloud({ a, b, c, d, d2 }, { ...(assumptions ? { assumptions } : {}) }));
-      } else {
+      const build = (width: number) => {
+        if (cleanCloud) {
+          const { a, b, c, d, d2, assumptions } = cleanCloud;
+          return diagram({ title: '対立解消図', appearance: 'light', theme: 'blue', wrap: 'bunsetsu-soft', width, maxWidth: width })
+            .add(cloud({ a, b, c, d, d2 }, { maxNodeW: Math.floor((width - 220) / 3), ...(assumptions ? { assumptions } : {}) }));
+        }
         // A right-facing mindmap needs room for each column. The app scrolls the
         // resulting image at its native scale, so the default 940px is a floor.
         const root = (request as { root: Branch }).root;
-        const width = Math.max(940, 40 + depth(root) * 370);
-        figure = diagram({ title: '議論マップ', appearance: 'light', theme: 'blue', wrap: 'bunsetsu-soft', width, maxWidth: width })
+        const mapWidth = Math.max(940, 40 + depth(root) * 370);
+        return diagram({ title: '議論マップ', appearance: 'light', theme: 'blue', wrap: 'bunsetsu-soft', width: mapWidth, maxWidth: mapWidth })
           .add(mindmap(sanitize(root), { layout: 'right', maxNodeW: 320 }))
           .add(legend([...LEGEND]));
+      };
+      let result = await renderInBrowser(build(CLOUD_WIDTHS[0]), { measure });
+      if (cleanCloud) {
+        for (const width of CLOUD_WIDTHS.slice(1)) {
+          if (result.xml.length || result.verdict.ok) break;
+          result = await renderInBrowser(build(width), { measure });
+        }
       }
-      const result = await renderInBrowser(figure, { measure });
       if (result.xml.length) return { error: 'invalid_svg' };
       if (!result.verdict.ok) return { error: 'render_failed' };
       if (new TextEncoder().encode(result.svg).length > 1024 * 1024) {
