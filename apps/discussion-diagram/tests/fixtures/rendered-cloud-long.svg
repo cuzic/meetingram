@@ -1,69 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="638" viewBox="0 0 3000 638" role="img" aria-labelledby="svg-title">
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="1118" viewBox="0 0 940 1118" role="img" aria-labelledby="svg-title">
   <title id="svg-title">対立解消図</title>
   <style>
     text { font-family: 'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic','YuGothic',Meiryo,'Noto Sans JP',sans-serif; }
     .emoji { font-family: 'Noto Color Emoji','Segoe UI Emoji',sans-serif; }
   </style>
-  <rect x="0" y="0" width="3000" height="638" fill="#ffffff"/>
+  <rect x="0" y="0" width="940" height="1118" fill="#ffffff"/>
 
-  <path d="M1020,48 L1000,48 L1000,112 L992,112" fill="none" stroke="#22201b" stroke-width="2"/>
-  <path d="M980,112 L992,107 L992,117 z" fill="#22201b"/>
-  <path d="M1020,200 L1000,200 L1000,136 L992,136" fill="none" stroke="#22201b" stroke-width="2"/>
-  <path d="M980,136 L992,131 L992,141 z" fill="#22201b"/>
-  <path d="M2020,48 L1992,48" fill="none" stroke="#22201b" stroke-width="2"/>
-  <path d="M1980,48 L1992,43 L1992,53 z" fill="#22201b"/>
-  <path d="M2020,200 L1992,200" fill="none" stroke="#22201b" stroke-width="2"/>
-  <path d="M1980,200 L1992,195 L1992,205 z" fill="#22201b"/>
-  <path d="M2500,88 L2500,104 L2512,120 L2492,128 L2500,144 L2500,164" fill="none" stroke="#b91c1c" stroke-width="2.5"/>
-  <path d="M2500,172 L2495,160 L2505,160 z" fill="#b91c1c"/>
-  <path d="M2500,76 L2505,88 L2495,88 z" fill="#b91c1c"/>
-  <rect x="20" y="96" width="960" height="56" rx="8" fill="#dce9f7" stroke="#1d5fa8" stroke-width="2.5"/>
-  <rect x="1020" y="20" width="960" height="56" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
-  <rect x="1020" y="172" width="960" height="56" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
-  <rect x="2020" y="20" width="960" height="56" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
-  <rect x="2020" y="172" width="960" height="56" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
-  <text x="500" y="118" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">A：</text>
-  <text x="500" y="138" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="1500" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">B：</text>
-  <text x="1500" y="62" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="1500" y="194" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">C：</text>
-  <text x="1500" y="214" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="2500" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">D：</text>
-  <text x="2500" y="62" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="2500" y="194" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">D'：</text>
-  <text x="2500" y="214" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="270" text-anchor="start" font-size="14" fill="#22201b">1.</text>
-  <text x="40" y="270" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="290" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="316" text-anchor="start" font-size="14" fill="#22201b">2.</text>
-  <text x="40" y="316" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="336" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="362" text-anchor="start" font-size="14" fill="#22201b">3.</text>
-  <text x="40" y="362" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="382" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="408" text-anchor="start" font-size="14" fill="#22201b">4.</text>
-  <text x="40" y="408" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="428" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="454" text-anchor="start" font-size="14" fill="#22201b">5.</text>
-  <text x="40" y="454" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="474" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="500" text-anchor="start" font-size="14" fill="#22201b">6.</text>
-  <text x="40" y="500" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="520" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="546" text-anchor="start" font-size="14" fill="#22201b">7.</text>
-  <text x="40" y="546" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="566" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="20" y="592" text-anchor="start" font-size="14" fill="#22201b">8.</text>
-  <text x="40" y="592" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <text x="40" y="612" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
-  <rect x="992" y="68" width="20" height="22" fill="#ffffff"/>
-  <text x="1000" y="85" text-anchor="middle" font-size="14" fill="#22201b">1</text>
-  <rect x="992" y="156" width="20" height="22" fill="#ffffff"/>
-  <text x="1000" y="173" text-anchor="middle" font-size="14" fill="#22201b">2</text>
-  <rect x="1984" y="36" width="32" height="22" fill="#ffffff"/>
-  <text x="2000" y="53" text-anchor="middle" font-size="14" fill="#22201b">3,6</text>
-  <rect x="1984" y="188" width="32" height="22" fill="#ffffff"/>
-  <text x="2000" y="205" text-anchor="middle" font-size="14" fill="#22201b">4,7</text>
-  <rect x="2524" y="112" width="32" height="22" fill="#ffffff"/>
-  <text x="2538" y="129" text-anchor="middle" font-size="14" fill="#b91c1c">5,8</text>
+  <path d="M356,88 L300,88 L300,192 L256,192" fill="none" stroke="#22201b" stroke-width="2"/>
+  <path d="M244,192 L256,187 L256,197 z" fill="#22201b"/>
+  <path d="M356,320 L300,320 L300,216 L256,216" fill="none" stroke="#22201b" stroke-width="2"/>
+  <path d="M244,216 L256,211 L256,221 z" fill="#22201b"/>
+  <path d="M696,88 L592,88" fill="none" stroke="#22201b" stroke-width="2"/>
+  <path d="M584,88 L596,83 L596,93 z" fill="#22201b"/>
+  <path d="M696,320 L592,320" fill="none" stroke="#22201b" stroke-width="2"/>
+  <path d="M584,320 L596,315 L596,325 z" fill="#22201b"/>
+  <path d="M808,168 L808,184 L816,200 L796,208 L808,224 L808,244" fill="none" stroke="#b91c1c" stroke-width="2.5"/>
+  <path d="M808,252 L803,240 L813,240 z" fill="#b91c1c"/>
+  <path d="M808,156 L813,168 L803,168 z" fill="#b91c1c"/>
+  <rect x="20" y="136" width="224" height="136" rx="8" fill="#dce9f7" stroke="#1d5fa8" stroke-width="2.5"/>
+  <rect x="356" y="20" width="228" height="136" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
+  <rect x="356" y="252" width="228" height="136" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
+  <rect x="696" y="20" width="224" height="136" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
+  <rect x="696" y="252" width="224" height="136" rx="8" fill="#ffffff" stroke="#22201b" stroke-width="2.5"/>
+  <text x="133" y="158" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">A：https://example.test/aa</text>
+  <text x="133" y="178" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="133" y="198" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="133" y="218" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="133" y="238" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">aaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="133" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#1d5fa8">aa</text>
+  <text x="470" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">B：https://example.test/aa</text>
+  <text x="470" y="62" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="102" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="142" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aa</text>
+  <text x="470" y="274" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">C：https://example.test/aa</text>
+  <text x="470" y="294" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="314" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="354" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="470" y="374" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aa</text>
+  <text x="807" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">D：https://example.test/aa</text>
+  <text x="807" y="62" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="102" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="142" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aa</text>
+  <text x="807" y="274" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">D'：https://example.test/aa</text>
+  <text x="807" y="294" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="314" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="334" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="354" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="807" y="374" text-anchor="middle" font-size="14" font-weight="700" fill="#22201b">aa</text>
+  <text x="21" y="430" text-anchor="start" font-size="14" fill="#22201b">1.</text>
+  <text x="41" y="430" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="450" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="470" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="490" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="516" text-anchor="start" font-size="14" fill="#22201b">2.</text>
+  <text x="41" y="516" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="536" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="556" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="576" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="602" text-anchor="start" font-size="14" fill="#22201b">3.</text>
+  <text x="41" y="602" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="622" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="642" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="662" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="688" text-anchor="start" font-size="14" fill="#22201b">4.</text>
+  <text x="41" y="688" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="708" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="728" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="748" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="774" text-anchor="start" font-size="14" fill="#22201b">5.</text>
+  <text x="41" y="774" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="794" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="814" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="834" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="860" text-anchor="start" font-size="14" fill="#22201b">6.</text>
+  <text x="41" y="860" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="880" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="900" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="920" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="946" text-anchor="start" font-size="14" fill="#22201b">7.</text>
+  <text x="41" y="946" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="966" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="986" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="1006" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <text x="21" y="1032" text-anchor="start" font-size="14" fill="#22201b">8.</text>
+  <text x="41" y="1032" text-anchor="start" font-size="14" fill="#22201b">https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="1052" text-anchor="start" font-size="14" fill="#22201b">aaa</text>
+  <text x="41" y="1072" text-anchor="start" font-size="14" fill="#1d5fa8">→ https://example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</text>
+  <text x="41" y="1092" text-anchor="start" font-size="14" fill="#1d5fa8">aaaaa</text>
+  <rect x="292" y="128" width="20" height="22" fill="#ffffff"/>
+  <text x="302" y="145" text-anchor="middle" font-size="14" fill="#22201b">1</text>
+  <rect x="292" y="256" width="20" height="22" fill="#ffffff"/>
+  <text x="302" y="273" text-anchor="middle" font-size="14" fill="#22201b">2</text>
+  <rect x="624" y="76" width="32" height="22" fill="#ffffff"/>
+  <text x="639" y="93" text-anchor="middle" font-size="14" fill="#22201b">3,6</text>
+  <rect x="624" y="308" width="32" height="22" fill="#ffffff"/>
+  <text x="639" y="325" text-anchor="middle" font-size="14" fill="#22201b">4,7</text>
+  <rect x="828" y="192" width="32" height="22" fill="#ffffff"/>
+  <text x="845" y="209" text-anchor="middle" font-size="14" fill="#b91c1c">5,8</text>
 </svg>
