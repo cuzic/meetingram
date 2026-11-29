@@ -1,6 +1,6 @@
 # ADR 0008: スケーリング質問のライブ枠シート
 
-- Status: Proposed
+- Status: Accepted
 - 日付: 2026-11-28
 - 関連: [ADR 0001](0001-discussion-graph.md)（議論グラフ）、[ADR 0004](0004-svg-discussion-map.md)（svg-diagram 描画）、owner との会話（2026-11-28、コーチング 1on1 の枠テンプレート）
 
