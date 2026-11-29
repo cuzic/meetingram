@@ -5,6 +5,8 @@ use discussion_graph::{
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+pub mod panel;
+
 pub const MAX_SVG_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -925,6 +927,21 @@ mod tests {
             assert!(cloud.contains(from), "{from}");
             let changed = cloud.replacen(from, to, 1);
             assert!(!valid_svg(&changed), "{to}");
+        }
+    }
+
+    /// A cloud with the most premises and long text (8 premises with injections, 110
+    /// units each), and one whose long unbroken text made the renderer widen the
+    /// figure to 3000px (ADR 0006 round 1 n1 and m1).
+    #[test]
+    fn accepts_pinned_eight_premise_and_widened_cloud_output() {
+        let eight = include_str!("../tests/fixtures/rendered-cloud-8.svg");
+        let widened = include_str!("../tests/fixtures/rendered-cloud-long.svg");
+        assert!(eight.matches("<text").count() > 40, "eight premises");
+        assert!(widened.contains("width=\"3000\""), "widened");
+        for svg in [eight, widened] {
+            assert!(valid_svg(svg));
+            assert!(!valid_svg(&svg.replacen("<rect ", "<circle ", 1)));
         }
     }
 
