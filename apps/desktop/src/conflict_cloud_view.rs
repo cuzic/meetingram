@@ -145,7 +145,14 @@ fn start_draw(body: CloudDiagram, mut figure: Signal<Drawing>, mut draw_id: Sign
         let result = async {
             let request =
                 discussion_diagram::project_cloud(&body).map_err(|_| "図に変換できませんでした")?;
-            draw_figure(request).await
+            // The shared wording says "議論を図解できませんでした" (the map's).
+            draw_figure(request).await.map_err(|error| {
+                if error == "議論を図解できませんでした" {
+                    "描画に失敗しました"
+                } else {
+                    error
+                }
+            })
         }
         .await;
         if *draw_id.peek() == id {
