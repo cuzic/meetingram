@@ -23,6 +23,9 @@ use crate::transcript::{self, TimelineItem};
 use crate::transcription_status;
 
 #[cfg(windows)]
+#[path = "conflict_cloud_view.rs"]
+mod conflict_cloud_view;
+#[cfg(windows)]
 #[path = "discussion_diagram_view.rs"]
 mod discussion_diagram_view;
 #[cfg(windows)]

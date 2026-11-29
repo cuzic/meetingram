@@ -248,6 +248,15 @@ pub fn create_button(
     }
 }
 
+/// Whether the figure of an opened analysis is still being drawn, drawn, or could
+/// not be drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FigureState {
+    Pending,
+    Drawn,
+    Failed,
+}
+
 /// What the screen shows around an opened analysis. The table and the operations
 /// do not depend on the figure: a figure that could not be drawn (`render_failed`)
 /// still leaves the premises to read and the guesses to ground.
@@ -258,6 +267,7 @@ pub struct OpenedView {
     /// "題材がなくなりました": the figure stays, deletion is suggested.
     pub subject_gone: bool,
     pub show_figure: bool,
+    pub figure_pending: bool,
     pub figure_failed: bool,
     pub show_table: bool,
     pub show_operations: bool,
@@ -267,13 +277,14 @@ pub fn opened_view(
     based_on_rev: u64,
     current_rev: u64,
     subject_alive: bool,
-    figure_drawn: bool,
+    figure: FigureState,
 ) -> OpenedView {
     OpenedView {
         stale: is_stale(based_on_rev, current_rev),
         subject_gone: !subject_alive,
-        show_figure: figure_drawn,
-        figure_failed: !figure_drawn,
+        show_figure: figure == FigureState::Drawn,
+        figure_pending: figure == FigureState::Pending,
+        figure_failed: figure == FigureState::Failed,
         show_table: true,
         show_operations: true,
     }
@@ -406,20 +417,31 @@ mod tests {
 
     #[test]
     fn a_figure_that_failed_still_leaves_the_table_and_the_operations() {
-        for drawn in [true, false] {
-            let view = opened_view(3, 3, true, drawn);
-            assert!(view.show_table && view.show_operations, "{drawn}");
-            assert_eq!((view.show_figure, view.figure_failed), (drawn, !drawn));
+        for figure in [
+            FigureState::Pending,
+            FigureState::Drawn,
+            FigureState::Failed,
+        ] {
+            let view = opened_view(3, 3, true, figure);
+            assert!(view.show_table && view.show_operations, "{figure:?}");
+            assert_eq!(
+                (view.show_figure, view.figure_pending, view.figure_failed),
+                (
+                    figure == FigureState::Drawn,
+                    figure == FigureState::Pending,
+                    figure == FigureState::Failed
+                )
+            );
         }
     }
 
     #[test]
     fn staleness_and_a_gone_subject_are_reported_separately() {
-        assert!(!opened_view(5, 5, true, true).stale);
-        assert!(opened_view(4, 5, true, true).stale);
+        assert!(!opened_view(5, 5, true, FigureState::Drawn).stale);
+        assert!(opened_view(4, 5, true, FigureState::Drawn).stale);
         // The graph rebuilt to a lower revision is not "ahead of" the analysis.
-        assert!(!opened_view(9, 2, true, true).stale);
-        let gone = opened_view(5, 5, false, true);
+        assert!(!opened_view(9, 2, true, FigureState::Drawn).stale);
+        let gone = opened_view(5, 5, false, FigureState::Drawn);
         assert!(gone.subject_gone && !gone.stale && gone.show_figure);
     }
 

@@ -32,7 +32,9 @@ struct Image {
 
 /// Render a version 2 request (`discussion_diagram::Diagram` for the map,
 /// `CloudRequest` for the conflict cloud; ADR 0006 section 6).
-async fn render(diagram: impl serde::Serialize) -> Result<(String, u32, bool), &'static str> {
+pub(super) async fn render(
+    diagram: impl serde::Serialize,
+) -> Result<(String, u32, bool), &'static str> {
     async fn run(diagram: impl serde::Serialize) -> Result<(String, u32, bool), &'static str> {
         let ready = document::eval("return typeof globalThis.__meetingramDiagram === 'function';")
             .join::<bool>()
@@ -73,19 +75,67 @@ async fn render(diagram: impl serde::Serialize) -> Result<(String, u32, bool), &
         .map_err(|_| "描画がタイムアウトしました")?
 }
 
-async fn pick_save_path(session_id: SessionId) -> Option<std::path::PathBuf> {
+/// A drawn figure: the SVG (checked against the allow-list), its data URL, its
+/// natural width and whether the renderer warned.
+#[derive(Clone)]
+pub(super) struct Figure {
+    pub svg: String,
+    pub url: String,
+    pub width: u32,
+    pub warning: bool,
+}
+
+/// Render a request and check the SVG before it is shown or saved.
+pub(super) async fn draw_figure(diagram: impl serde::Serialize) -> Result<Figure, &'static str> {
+    let (svg, width, warning) = render(diagram).await?;
+    tokio::task::spawn_blocking(move || {
+        if !discussion_diagram::valid_svg(&svg) {
+            return Err("図の形式を確認できませんでした");
+        }
+        let url = format!(
+            "data:image/svg+xml;base64,{}",
+            STANDARD.encode(svg.as_bytes())
+        );
+        Ok(Figure {
+            svg,
+            url,
+            width,
+            warning,
+        })
+    })
+    .await
+    .map_err(|_| "図の形式を確認できませんでした")?
+}
+
+/// Where to save a figure. `name` is the file's stem: `discussion` for the map,
+/// `conflict-cloud` for the conflict cloud.
+pub(super) async fn pick_save_path(
+    session_id: SessionId,
+    name: &'static str,
+) -> Option<std::path::PathBuf> {
     #[cfg(feature = "e2e-scripted")]
     if crate::scripted_stt_active() {
         if let Some(directory) = std::env::var_os("MEETINGRAM_E2E_TOUR_DIR") {
-            return Some(std::path::PathBuf::from(directory).join("discussion-map.svg"));
+            let file = if name == "discussion" {
+                "discussion-map.svg"
+            } else {
+                "conflict-cloud.svg"
+            };
+            return Some(std::path::PathBuf::from(directory).join(file));
         }
     }
     rfd::AsyncFileDialog::new()
-        .set_file_name(format!("discussion-{session_id}.svg"))
+        .set_file_name(format!("{name}-{session_id}.svg"))
         .add_filter("SVG", &["svg"])
         .save_file()
         .await
         .map(|file| file.path().to_path_buf())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Map,
+    Cloud,
 }
 
 #[component]
@@ -97,6 +147,7 @@ pub(super) fn DiscussionDiagram(session_id: SessionId, options: Vec<(String, Str
     let mut running = use_signal(|| false);
     let mut saving = use_signal(|| false);
     let mut zoom = use_signal(|| 100_u32);
+    let mut kind = use_signal(|| Kind::Map);
     let consumer = state.graph_consumer.clone();
     let mut graph_status = use_signal(|| {
         let status = consumer.status(session_id);
@@ -204,6 +255,17 @@ pub(super) fn DiscussionDiagram(session_id: SessionId, options: Vec<(String, Str
     };
 
     rsx! {
+        div { style: "width: 100%; min-width: 0;",
+            // Not `aria-pressed`: the E2E tour clicks the outline's `aria-pressed` nodes.
+            div { role: "tablist", aria_label: "図の種類",
+                button { id: "meetingram-kind-map", role: "tab", aria_selected: kind() == Kind::Map, onclick: move |_| kind.set(Kind::Map), "議論マップ" }
+                button { id: "meetingram-kind-cloud", role: "tab", aria_selected: kind() == Kind::Cloud, onclick: move |_| kind.set(Kind::Cloud), "対立解消図" }
+            }
+            if kind() == Kind::Cloud {
+                super::conflict_cloud_view::ConflictCloud { key: "{session_id}", session_id }
+            }
+        }
+        if kind() == Kind::Map {
         section { aria_label: "議論マップ", style: "width: 100%; min-width: 0;",
             label {
                 "図解する範囲"
@@ -256,7 +318,7 @@ pub(super) fn DiscussionDiagram(session_id: SessionId, options: Vec<(String, Str
                     let Some(svg) = image.peek().as_ref().map(|item| item.svg.clone()) else { return };
                     saving.set(true);
                     spawn(async move {
-                        if let Some(path) = pick_save_path(session_id).await {
+                        if let Some(path) = pick_save_path(session_id, "discussion").await {
                             let result = tokio::task::spawn_blocking(move || std::fs::write(path, svg)).await;
                             message.set(Some(if matches!(result, Ok(Ok(()))) { "SVG を保存しました" } else { "SVG を保存できませんでした" }));
                         }
@@ -267,6 +329,7 @@ pub(super) fn DiscussionDiagram(session_id: SessionId, options: Vec<(String, Str
                     img { id: "meetingram-discussion-map", alt: "会議の議論マップ", src: "{rendered.url}", style: if zoom_percent == 0 { "width: 100%;".to_owned() } else { format!("width: {}px; max-width: none;", rendered.width * zoom_percent / 100) } }
                 }
             }
+        }
         }
     }
 }
