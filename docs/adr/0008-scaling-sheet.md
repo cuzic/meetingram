@@ -22,7 +22,7 @@
 ## 決めること / 決めないこと
 
 - 決めること: グラフとの関係、取り込み・抽出・保存・表示・トリガー、LLM 経路、費用目安、失敗時の挙動
-- 決めないこと: ミラクル／コーピング／what's good 等の追加フレームワーク（別 ADR）、枠定義の外部ファイル化（初版は Rust 内定義）、枠の履歴（初版は最新のみ保持）、export 連携、graph 呼び出しへの相乗り（将来の移行先として記録）、制御ソケット経由の開始での per-session 指定（v1 は既定 OFF のみ）
+- 決めないこと: ミラクル／コーピング／what's good 等の追加フレームワーク（別 ADR）、枠定義の外部ファイル化（初版は Rust 内定義）、枠の履歴（初版は最新のみ保持）、export 連携、graph 呼び出しへの相乗り（将来の移行先として記録）、制御ソケット経由の開始での per-session 指定（v1 は既定 OFF のみ）、会議後の再文字起こし行の取り込み（v1 の範囲外）
 
 ## owner の決定
 
@@ -72,15 +72,15 @@ B を選ぶ。Q4 の承認のもと、0001 原則の適用範囲を「IBIS で�
 B の具体化：
 
 - 枠定義：5 スロット固定キー — `current`（現在値）、`goal`（目標値とありたい姿）、`reasons`（そう付けた理由）、`one_step`（1点上げる一歩）、`exceptions`（例外・うまくいっている時）。空は `""`。
-- 取り込み：自前接続で `SELECT ... FROM transcript_segments WHERE session_id = ? AND is_final = 1 AND id > ? ORDER BY id` を直接読む（SessionStore 公開 API には `id` がないため）。0001 §1 と同じカーソル方式で、イベントは起床合図にだけ使う。`Lagged` の特別扱いは要らず、再文字起こし行も同じ経路で取り込まれる。並びは `row_id` 順。core スキーマへの結合は往復テストで守る（0001 と同じ。SessionStore 書き込み→枠読みの一致をテストする）。
+- 取り込み：自前接続で `SELECT ... FROM transcript_segments WHERE session_id = ? AND is_final = 1 AND id > ? ORDER BY id` を直接読む（SessionStore 公開 API には `id` がないため）。0001 §1 と同じカーソル方式で、イベントは起床合図にだけ使う。`Lagged` の特別扱いは要らない。並びは `row_id` 順。会議後の再文字起こし行の取り込みは v1 の範囲外（有効化フラグがメモリ上のため。将来は行の有無で再実行する）。core スキーマへの結合は往復テストで守る（0001 と同じ。SessionStore 書き込み→枠読みの一致をテストする）。
 - 入出力：`complete()` を使う。system＝枠定義＋現在の枠＋patch 指示、user＝未処理カーソル以降の新規確定行（24,000 字上限に収まる範囲で古い方から。話者ラベルは `summary_consumer.rs` と同じ導出を使い、coachee 側＝コーチングを受ける側の発言を主として抽出する。どちらが coachee かの指定は設けない）。出力はスロットごとの patch ops（`set`／`keep`）。規則：非空スロットのクリアは不可（`clear` op なし。v1）。`set` の非空→非空の上書きは可（訂正経路）。検証に落ちた ops は捨て、枠は不変にする。
 - LLM 経路：`LlmFactory` に `framework()` を足す。`graph()` に倣い `Backend`／`DisabledReason` を返す（codex 拒否・`Platform` ゲート含む。`graph_model` 相当の上書きはなし）。`ScriptedLlm` を壊さないよう default メソッド（`Disabled` を返す）とする。v1 の scripted Windows E2E では枠は対象外とする。プロバイダは要約と同じ設定。
-- 有効化：録音開始 UI でセッションごとに選ぶ（既定 OFF、Q5）。制御ソケット／CLI 経由の開始では指定手段なし・既定 OFF（v1）。フラグは録音中メモリ保持し、停止後の最終更新まで使う。履歴表示は行の有無で判定する（行あり＝有効だった。`enabled` 列は設けない）。開始 UI と設定画面の説明文に「coachee の同意を得て有効化すること」を明記する。
+- 有効化：録音開始 UI でセッションごとに選ぶ（既定 OFF、Q5）。制御ソケット／CLI 経由の開始では指定手段なし・既定 OFF（v1）。フラグは録音中メモリ保持し、停止後の最終更新まで使う。有効化時に空枠（`rev` 0）を行として作り、履歴表示は行の有無で判定する（抽出が一度も成功しなくても有効だったことが分かる。`enabled` 列は設けない）。開始 UI と設定画面の説明文に「coachee の同意を得て有効化すること」を明記する。
 - トリガー：自動＝「未処理あり」かつ「新規 6 件以上 OR 前回発火から 120 秒」の両立で発火（机上値、定数化して調整可能。graph の 6 件 OR 45s と同形。件数は 0001 実測との整合と費用抑制のため graph と同じ 6 とする）。評価は確定受信時とタイマー発火時に行う。debounce はアプリ側で実装し、既知の早期発火 race（core `hint_debounce.rs`）と同等の注意が必要。手動＝ボタン。
 - 終了時更新：`session.stopped` 受信後に未処理残があれば最終 1 回の抽出を行う（0001 §P(2) と整合）。停止後は `complete()` の timeout で打ち切る。
 - 並行性：自動・手動・終了時はセッションごとに単一 executor で直列化する（0001 N3 パターン）。適用時は `rev` 比較し、古い完了で新しい枠を上書きしない。
 - 表示：同一バッファを表（Dioxus ネイティブ）とマップ（0004 アダプタに `root`＋5 枠の `children` を投げる）で表示する。空枠は「—」。機能全体が Windows のみ（文字起こしが Windows のみのため）。起動条件を満たさない環境では枠 UI を出さず理由を表示する。
-- 保存：同一 DB ファイルに `framework_sheets` 表（`session_id` 主キー、`sheet_json`、`rev`、`updated_at`、`provider_model`）を足し、アプリ側で 3 本目の接続（SessionStore・GraphStore に次ぐ）を `session_store::open_with_pragmas` で開く。0001 §P の safeguard を移植する（`BEGIN IMMEDIATE`、1 トランザクション 1 upsert、LLM 呼び出し・JSON 解析はトランザクション外、録音・graph 側が待ってから成功するテスト）。自前接続での読みは録音の Mutex を取らない。`rusqlite` 直接依存が必要な場合は core と同版（0.43）に揃える。将来の移行先として session-store 組み込み（core PR）を記録する。
+- 保存：同一 DB ファイルに `framework_sheets` 表（`session_id` 主キー、`sheet_json`、`rev`、`updated_at`、`provider_model`）を足し、アプリ側で 3 本目の接続（SessionStore・GraphStore に次ぐ）を `session_store::open_with_pragmas` で開く。0001 §P の safeguard を移植する（`BEGIN IMMEDIATE`、1 トランザクション 1 upsert、LLM 呼び出し・JSON 解析はトランザクション外、録音・graph 側が待ってから成功するテスト）。自前接続での読みは録音の Mutex を取らない。`framework-sheet` は `rusqlite` 0.43（features `bundled`、`fallible_uint`。core と同版）と `session-store`（`open_with_pragmas` と往復テスト用）に依存する。将来の移行先として session-store 組み込み（core PR）を記録する。
 - 設定：`AppSettings.framework_batch_utterances`（既定 6）、`AppSettings.framework_batch_seconds`（既定 120）。graph の同名設定にならう。ON／OFF は per-session のため全体スイッチは設けない。
 - 遅延目標：更新処理はバックグラウンド非同期で、UI・録音をブロックしない。トリガー→表示は LLM 往復依存（数秒〜十数秒想定 *(未確認)*）。CLI 経路は lean でも約 650 トークン上乗せ（0001 §2）。
 - 失敗時：枠は前回値を保持する（消さない）。検証失敗・LLM 失敗時はエラー表示し、次回トリガーで再試行する。録音・文字起こし・要約・グラフに影響しない。本文は DB のみに保存し、ログには出さない（0001 §1 と同じ）。
@@ -118,3 +118,4 @@ B の具体化：
 | r1 | 初版（Proposed）。古い checkout 由来の旧 0001 草案（Opus レビュー M1–M4／m1–m6 反映済み）を `origin/main` に整合させ 0008 に改番。 |
 | r2 | Opus round 1（M1–M5／m1–m8）反映。OR トリガー、slot patch、Windows 限定、A2／A3 追加、per-session 有効化（Q5）、新 crate、3 本目接続の safeguard、公式料金出典、算術訂正、Q4 承認。 |
 | r3 | Opus round 2（M-A／M-B／m-A–m-E）反映。自前接続での `id` カーソル読み＋往復テスト、窓 6 件 OR 120 秒・約 100 回／時・約 $1／時、設定 2 件、クリア不可規則、E2E 対象外の明記、タスク 1 の関係ファイル追加。 |
+| r4 | Opus round 3（n1–n3）反映。再文字起こしの範囲外化、`rev` 0 の空枠作成、依存の確定。 |
