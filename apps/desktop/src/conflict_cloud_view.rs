@@ -786,7 +786,7 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
                                                                 "{row.number}. {row.premise.text}"
                                                             }
                                                         }
-                                                        td { "{origin_label(row.premise.origin)}" }
+                                                        td { style: "white-space: nowrap;", "{origin_label(row.premise.origin)}" }
                                                         td {
                                                             if let Some(injection) = injection {
                                                                 {
@@ -800,7 +800,7 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
                                                                             },
                                                                             "{injection.text}"
                                                                         }
-                                                                        " · {origin_label(injection.origin)}"
+                                                                        span { style: "white-space: nowrap;", " · {origin_label(injection.origin)}" }
                                                                     }
                                                                 }
                                                             }
