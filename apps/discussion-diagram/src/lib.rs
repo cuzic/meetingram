@@ -931,15 +931,15 @@ mod tests {
     }
 
     /// A cloud with the most premises and long text (8 premises with injections, 110
-    /// units each), and one whose long unbroken text made the renderer widen the
-    /// figure to 3000px (ADR 0006 round 1 n1 and m1).
+    /// units each), and one with 116-unit unbroken URLs that svg-diagram >= 0.10.1
+    /// breaks inside a 940px figure (ADR 0006 §6 r8).
     #[test]
-    fn accepts_pinned_eight_premise_and_widened_cloud_output() {
+    fn accepts_pinned_eight_premise_and_long_run_cloud_output() {
         let eight = include_str!("../tests/fixtures/rendered-cloud-8.svg");
-        let widened = include_str!("../tests/fixtures/rendered-cloud-long.svg");
+        let long_run = include_str!("../tests/fixtures/rendered-cloud-long.svg");
         assert!(eight.matches("<text").count() > 40, "eight premises");
-        assert!(widened.contains("width=\"3000\""), "widened");
-        for svg in [eight, widened] {
+        assert!(long_run.contains("width=\"940\""), "940px");
+        for svg in [eight, long_run] {
             assert!(valid_svg(svg));
             assert!(!valid_svg(&svg.replacen("<rect ", "<circle ", 1)));
         }

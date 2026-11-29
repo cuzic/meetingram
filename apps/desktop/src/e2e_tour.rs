@@ -391,6 +391,7 @@ async fn execute(
                 fast_100: u32,
                 longest_task: u32,
                 long_run_width: u32,
+                long_run_warning: bool,
             }
             let data = tokio::time::timeout(
                 STEP_TIMEOUT,
@@ -404,12 +405,14 @@ async fn execute(
                 fast_100 = data.fast_100,
                 longest_task_ms = data.longest_task,
                 cloud_long_run_width = data.long_run_width,
+                cloud_long_run_warning = data.long_run_warning,
                 "scripted discussion map timing"
             );
-            // The retry must have widened the figure: 0 is a failed render, 940 the
-            // default width (no retry happened) (PR #47 review m2).
-            if data.long_run_width <= 940 {
-                return Err("diagram_long_run_not_widened");
+            // svg-diagram breaks the long run: it renders at 940 (0 is a failed
+            // render, ADR 0006 §6 r8). The warning is only logged: a URL of Latin
+            // letters did not raise one in headless Chromium.
+            if data.long_run_width != 940 {
+                return Err("diagram_long_run_failed");
             }
             if data.fast_30 < 9 || data.fast_100 < 9 || data.longest_task > 500 {
                 return Err("diagram_timing_limit");
