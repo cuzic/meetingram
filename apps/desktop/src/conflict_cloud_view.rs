@@ -23,8 +23,6 @@ use super::discussion_diagram_view::{draw_figure, pick_save_path, Figure};
 
 /// How often the saved analyses and the gate are checked again.
 const POLL: Duration = Duration::from_millis(250);
-/// How often the backend is checked again while the screen stays open.
-const READY_RECHECK: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 struct Loaded {
@@ -252,7 +250,11 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
             let consumer = consumer.clone();
             async move {
                 let mut loaded_key = None::<(u64, u64)>;
-                let mut ready_at = None::<tokio::time::Instant>;
+                // The backend is checked on opening, after a failed creation and when the
+                // gate changes (a settings change), never on a timer: a CLI provider
+                // starts a process for each check.
+                let mut checked = false;
+                let mut gate_was_open = false;
                 loop {
                     let status = consumer.status(session_id);
                     if *current_rev.peek() != status.rev {
@@ -289,10 +291,12 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
                             }
                         }
                     }
-                    let due = ready_at.is_none_or(|at| at.elapsed() >= READY_RECHECK);
-                    if now_gate.is_none() && (due || *recheck.peek()) {
+                    let gate_open = now_gate.is_none();
+                    let reopened = gate_open && !gate_was_open;
+                    gate_was_open = gate_open;
+                    if gate_open && (!checked || reopened || *recheck.peek()) {
+                        checked = true;
                         recheck.set(false);
-                        ready_at = Some(tokio::time::Instant::now());
                         let ready = consumer.analysis_ready(session_id).await.err();
                         if *unready.peek() != ready {
                             unready.set(ready);
