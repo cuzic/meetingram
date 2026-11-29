@@ -10,9 +10,10 @@
 
 上流の到達点（本 ADR は `origin/main` 時点で書いている）：
 
-- ADR 0001（Accepted）が議論グラフを定め、実装も進んでいる（`apps/desktop/src/graph_consumer.rs`、`llm_factory.rs`、`graph_*_view.rs`）。原則は「文字起こしと図の間に会議ごとに 1 つの永続的な議論グラフを置き、図やヒントはそこから作る」。
-- 描画は ADR 0004（Accepted）が svg-diagram アダプタを定めた。入力は `version: 1` と `root: {label, sub?, children?}` の構造化 JSON で、Rust が投影して固定 JS に渡す。
-- LLM 呼び出しは `Summarizer::complete(req: &CompletionRequest)`（core v0.14.0 `crates/summarize/src/lib.rs:243`、`CompletionRequest { system, user, model, timeout }` は `:127`、system＋user 合計 24,000 字上限）がある。設定→バックエンド組み立ては `LlmFactory` trait（`apps/desktop/src/llm_factory.rs:19-29`、`graph()`／`summary()`）にまとまっている。
+- ADR 0001（Accepted）が議論グラフを定め、実装も進んでいる（`apps/desktop/src/graph_consumer.rs`、`llm_factory.rs`、`graph_*_view.rs`）。原則は「文字起こしと図の間に会議ごとに 1 つの永続的な議論グラフを置き、図やヒントはそこから作る」。抽出窓は「未処理あり かつ（6 件以上 OR 前回から 45 秒）」の OR 条件（`graph_consumer.rs:41-42`）。1 時間あたり約 110 呼び出しの実測がある（0001 §計測）。
+- 描画は ADR 0004（Accepted）が svg-diagram アダプタを定めた。入力は `version: 1` と `root: {label, sub?, children?}` の構造化 JSON で、Rust が投影して固定 JS に渡す。対象は Windows。
+- LLM 呼び出しは `Summarizer::complete(req: &CompletionRequest)`（core v0.14.0 `crates/summarize/src/lib.rs:243`、`CompletionRequest { system, user, model, timeout }` は `:127`、system＋user 合計 24,000 字上限）がある。設定→バックエンド組み立ては `LlmFactory` trait（`apps/desktop/src/llm_factory.rs:19-29`、`graph()`／`summary()`）にまとまっている。起動不可の理由は `DisabledReason`（`graph_consumer.rs:47-53`、`Platform` を含む）。
+- ライブ文字起こしは Windows のみ（`apps/desktop/Cargo.toml:66-69`、`live-transcription` feature は `windows-supervisor` に依存。macOS は `transcript_segments` に何も書かない、0001 §背景）。
 - UI は 250ms ポーリングでバッファを読む（`apps/desktop/src/ui.rs:637`）。
 
 本 ADR の中心論点は、枠シートと議論グラフの関係である。0001 の原則どおりグラフから作るか、枠専用の抽出 stream を持つか。
@@ -20,7 +21,7 @@
 ## 決めること / 決めないこと
 
 - 決めること: グラフとの関係、取り込み・抽出・保存・表示・トリガー、LLM 経路、費用目安、失敗時の挙動
-- 決めないこと: ミラクル／コーピング／what's good 等の追加フレームワーク（別 ADR）、枠定義の外部ファイル化（初版は Rust 内定義）、枠の履歴（初版は最新のみ保持）、export 連携、マップの OS 可用性の詳細（0004 の展開に従う）
+- 決めないこと: ミラクル／コーピング／what's good 等の追加フレームワーク（別 ADR）、枠定義の外部ファイル化（初版は Rust 内定義）、枠の履歴（初版は最新のみ保持）、export 連携、graph 呼び出しへの相乗り（将来の移行先として記録）
 
 ## owner の決定
 
@@ -29,68 +30,84 @@
 | Q1 | 表示形式 | 両方同時（表＋マインドマップ） | 2026-11-28 |
 | Q2 | 更新方式 | 自動＋手動 | 2026-11-28 |
 | Q3 | 枠の項目 | 推奨の 5 枠：現在値／目標値とありたい姿／そう付けた理由／1点上げる一歩／例外（うまくいっている時） | 2026-11-28 |
+| Q4 | 0001 原則の適用範囲 | 「IBIS で表せる議論構造」に明確化し、枠シートを独立 stream で持つことを承認。0001 への逆リンクは 0001 の次回改訂時に回す | 2026-11-29 |
+| Q5 | 有効化の単位 | セッションごとに録音開始 UI で選ぶ（既定 OFF）。全体スイッチは設けない | 2026-11-29 |
 
 ## 選択肢
 
 ### A. 議論グラフからの射影
 
-- 仕組み: グラフのノード・エッジ・根拠から枠を導出する（ルール写像または小さな LLM 呼び出し）。
+- 仕組み: グラフのノード・エッジ・根拠（`graph_grounds` で発話を有界取得できる）から枠を導出する。
 - 良い点: 0001 の原則に完全準拠する。抽出 stream を増やさない。
-- 悪い点: IBIS ノード（`issue`／`position`／`argument`／`decision`／`action`、0001 §1）は scaling の数値や coaching 状態を持たない。数値の復元には発話原文が必要で、結局発話を読むことになる。精度と実装の両面で回り道になる。
+- 悪い点: IBIS ノードは scaling の数値を状態として持たない。数値の復元には発話原文の再読解が必要で、結局発話を読むことになる。精度と実装の両面で回り道になる。
+
+### A2. graph 増分呼び出しへの相乗り
+
+- 仕組み: 0001 の増分抽出と同じ LLM 呼び出しの中で slot ops も返させ、枠を更新する。LLM 呼び出し数は増えない。
+- 良い点: 追加費用なし。単一 stream で 0001 の懸念（食い違い・費用増）に沿う。
+- 悪い点: core 変更（`discussion-graph` のプロンプト・解析・検証・保存）と 0001 改訂が必要で、コア PR → タグ → アプリ PR の順序になる。graph 抽出の失敗と運命を共にする。将来の移行先として記録し、初版では採らない。
+
+### A3. nodes＋grounds から変更時のみ導出
+
+- 仕組み: グラフに変更があったときだけ nodes＋grounds を入力に小さな LLM 呼び出しで枠を導出する。
+- 良い点: 入力が小さい。グラフが安定している間は呼ばない。
+- 悪い点: 別途 LLM 呼び出しは必要。graph OFF では枠も使えない。数値復元は結局発話が必要（A と同じ）。
 
 ### B. 発話 DB からの独立抽出 stream（推奨）
 
-- 仕組み: 0001 と同じ platform パターン（DB 取り込み、`complete()`、`LlmFactory`、同一 DB ファイル＋別接続、0004 アダプタ描画）に乗り、抽出だけ独立 stream で行う。新規 `framework_consumer.rs` が確定行を取り込み、`complete()` で枠 JSON を得て、表とマップに表示する。
-- 良い点: 枠に必要な情報（数値・理由・例外）を直接取れる。0001 §X と同じく 1 回の入力は有界で、費用は会議の長さに比例する（作り直し型の 2 乗にはならない）。
-- 悪い点: LLM stream が 1 本増え、費用が積み増しになる。0001 の「図はグラフから」に字面では反する（§決定で適用範囲を明確化する）。
+- 仕組み: 0001 と同じ platform パターン（DB 取り込み、`complete()`、`LlmFactory`、同一 DB ファイル＋別接続、0004 アダプタ描画）に乗り、抽出だけ独立 stream で行う。新 crate の純粋ロジック＋`framework_consumer.rs` が確定行を取り込み、`complete()` で枠 patch を得て、表とマップに表示する。
+- 良い点: 枠に必要な情報（数値・理由・例外）を直接取れる。1 回の入力は有界で、費用は会議の長さに比例する。アプリ完結で core 変更・タグ待ちなし。graph の成否と独立。
+- 悪い点: LLM stream が 1 本増え、費用が積み増しになる（Q4 で承認済み）。枠とグラフの間で内容が食い違う可能性がある。
 
 ### C. Rhai プラグイン
 
 - 仕組み: `scaling.rhai` が発話を集めて `ai_summarize` で抽出し、イベントに publish する。
-- 捨てた理由: 0001 が同型の選択肢 B を捨てた理由（Scope での状態管理、検証ロジックの書きにくさ、hook 制約）がそのまま当てはまる。加えてプラグイン配布手段が未整備（bundle に含まれず、`.github/` と core docs に手順の言及なし）。
+- 捨てた理由: 0001 が同型の選択肢 B を捨てた理由（Scope での状態管理、検証ロジックの書きにくさ、hook 制約）がそのまま当てはまる。加えてプラグイン配布が未整備（bundle に含める手順がなく、`.github/` に言及なし。core docs にはインストールディレクトリ同梱の想定記述はある）。
 
 ## 決定
 
-B を選ぶ。0001 の「図はグラフから」原則の適用範囲は「IBIS で表せる議論構造」とし、coaching の数値・状態（グラフのスキーマに無いもの）は対象外とする。A は情報の欠落があり、C は 0001 で否定済みの理由に加え配布問題がある。
+B を選ぶ。Q4 の承認のもと、0001 原則の適用範囲を「IBIS で表せる議論構造」とし、coaching の数値・状態は独立 stream で持つ。A／A3 は数値復元に難があり、A2 は将来の移行先として残す（枠の仕様が安定したら相乗りで費用削減を検討する）。
 
 B の具体化：
 
 - 枠定義：5 スロット固定キー — `current`（現在値）、`goal`（目標値とありたい姿）、`reasons`（そう付けた理由）、`one_step`（1点上げる一歩）、`exceptions`（例外・うまくいっている時）。空は `""`。
-- 取り込み：0001 §1 と同じく DB の確定行から `is_final = 1 AND id > 最後に取り込んだ row_id` で取り込む。イベントは起床合図にだけ使う。`Lagged` の特別扱いは要らず、再文字起こし行も同じ経路で取り込まれる。
-- 入出力：`complete()` を使う。system＝枠定義＋現在の枠＋JSON 指示、user＝直近 20 ターン（机上値）。出力は毎回全枠の JSON（差分マージなし、Rust 側は検証のみ）。入力は数千字で 24,000 字上限に十分収まる（§計測）。
-- LLM 経路：`LlmFactory` に `framework()` を足す（`graph()`／`summary()` にならう）。プロバイダは要約と同じ設定。codex CLI は対象外（0001 Q6 の趣旨を継承。つないだツールを外せないため。設定が codex なら枠は起動せず理由を表示）。モデル上書きは設けない（初版）。
-- トリガー：自動＝「前回発火（初回は開始）以降の新規確定 3 件以上」かつ「最終確定から 30 秒沈黙」の両立で発火（机上値、定数化して調整可能。graph の 6 件／45s より短い。枠抽出は軽量のため）。評価は確定受信時（タイマーリセット）とタイマー発火時（件数不足なら何もせず次の確定を待つ）に行う。手動＝ボタン。
-- 終了時更新：`session.stopped` 受信後に最終 1 回の抽出を行う（0001 §P(2) と整合。音声保存後の stopped）。停止後も短時間生き残り、自動要約・グラフ整理と並行動作する。
-- 表示：同一バッファを表（Dioxus ネイティブ、両 OS）とマップ（0004 アダプタに `root`＋5 枠の `children` を投げる。OS 可用性は 0004 の展開に従う）で表示する。空枠は「—」。
-- 保存：同一 DB ファイルに `framework_sheets` 表（`session_id` 主キー、`sheet_json`、`rev`、`updated_at`、`provider_model`）を足し、アプリ側で 2 本目の接続を開く（0001 §P パターン。`CREATE TABLE IF NOT EXISTS` のみで移行不要）。書き込みは短時間 upsert のみで、LLM 呼び出し・JSON 解析はトランザクション外（0001 §P(1) と同じ）。
-- 設定：`AppSettings.framework_enabled`（既定 OFF。0001 Q5 は graph を既定 ON としたが、枠は coaching 固有のため opt-in）、`framework_debounce_seconds`（既定 30）。
-- 遅延目標：更新処理はバックグラウンド非同期で、UI・録音をブロックしない。トリガー→表示は LLM 往復依存（数秒〜十数秒想定 *(未確認)*）。
-- 失敗時：枠は前回値を保持する（消さない）。エラーはパネル表示し、次回トリガーで再試行する。録音・文字起こし・要約・グラフに影響しない。本文は DB のみに保存し、ログには出さない（0001 §1 と同じ）。
+- 取り込み：0001 §1 と同じく DB の確定行から `is_final = 1 AND id > 最後に取り込んだ row_id` で取り込む。イベントは起床合図にだけ使う。`Lagged` の特別扱いは要らず、再文字起こし行も同じ経路で取り込まれる。並びは `row_id` 順（時刻で並べ替えない）。
+- 入出力：`complete()` を使う。system＝枠定義＋現在の枠＋patch 指示、user＝未処理カーソル以降の新規確定行（24,000 字上限に収まる範囲で古い方から。`speaker_label` を含め、coachee 側＝コーチングを受ける側の発言を主として抽出する。どちらが coachee かの指定は設けない）。出力はスロットごとの patch ops（`set`／`keep`）。規則：非空→空の上書きは根拠がある場合のみ（空が返っただけでは消さない）。検証に落ちた ops は捨て、枠は不変にする。
+- LLM 経路：`LlmFactory` に `framework()` を足す。`graph()` に倣い `Backend`／`DisabledReason` を返す（codex 拒否・`Platform` ゲート含む。`graph_model` 相当の上書きはなし）。`ScriptedLlm` を壊さないよう default メソッド（`Disabled` を返す）とする。プロバイダは要約と同じ設定。
+- 有効化：録音開始 UI でセッションごとに選ぶ（既定 OFF、Q5）。開始 UI と設定画面の説明文に「coachee の同意を得て有効化すること」を明記する。
+- トリガー：自動＝「未処理あり」かつ「新規 3 件以上 OR 前回発火から 120 秒」の両立で発火（机上値、定数化して調整可能。graph の 6 件 OR 45s と同形・別定数）。評価は確定受信時とタイマー発火時に行う。debounce はアプリ側で実装し、既知の早期発火 race（core `hint_debounce.rs`）と同等の注意が必要。手動＝ボタン。
+- 終了時更新：`session.stopped` 受信後に未処理残があれば最終 1 回の抽出を行う（0001 §P(2) と整合）。停止後は `complete()` の timeout で打ち切る。
+- 並行性：自動・手動・終了時はセッションごとに単一 executor で直列化する（0001 N3 パターン）。適用時は `rev` 比較し、古い完了で新しい枠を上書きしない。
+- 表示：同一バッファを表（Dioxus ネイティブ）とマップ（0004 アダプタに `root`＋5 枠の `children` を投げる）で表示する。空枠は「—」。機能全体が Windows のみ（文字起こしが Windows のみのため）。起動条件を満たさない環境では枠 UI を出さず理由を表示する。
+- 保存：同一 DB ファイルに `framework_sheets` 表（`session_id` 主キー、`sheet_json`、`rev`、`updated_at`、`provider_model`）を足し、アプリ側で 3 本目の接続（SessionStore・GraphStore に次ぐ）を `session_store::open_with_pragmas` で開く。0001 §P の safeguard を移植する（`BEGIN IMMEDIATE`、1 トランザクション 1 upsert、LLM 呼び出し・JSON 解析はトランザクション外、録音・graph 側が待ってから成功するテスト）。発話読みは SessionStore 公開 API（`list_transcript_segments`）のみで core スキーマに直接触れない。`rusqlite` 直接依存が必要な場合は core と同版（0.43）に揃える。将来の移行先として session-store 組み込みを記録する。
+- 設定：`AppSettings.framework_debounce_seconds`（既定 30）。ON／OFF は per-session のため全体スイッチは設けない。
+- 遅延目標：更新処理はバックグラウンド非同期で、UI・録音をブロックしない。トリガー→表示は LLM 往復依存（数秒〜十数秒想定 *(未確認)*）。CLI 経路は lean でも約 650 トークン上乗せ（0001 §2）。
+- 失敗時：枠は前回値を保持する（消さない）。検証失敗・LLM 失敗時はエラー表示し、次回トリガーで再試行する。録音・文字起こし・要約・グラフに影響しない。本文は DB のみに保存し、ログには出さない（0001 §1 と同じ）。
 
 ## 計測（spike）
 
 実 LLM での実測は未実施。手元に LLM がない（ollama バイナリなし、`localhost:11434` は別サーバの応答のため使用不可）。実測は実装タスク 4 で owner 実機にて行う。
 
-入力文字数は合成 20 ターン＋枠定義 system で実測 1,155 字（repo 外スクラッチ計測、下限の目安。実発話は 1 ターン 150 字程度と長いため上限 ~4,000 字と仮定）。24,000 字上限に十分収まる。
+入力文字数は合成 20 ターン＋枠定義 system で実測 1,155 字（内訳 user 857 字・system 298 字。合成 20 ターン平均 43 字／ターン）。実発話は長いため上限 ~4,000 字と仮定する（根拠なし、タスク 4 で実測）。24,000 字上限に十分収まる。
 
-机上見積もり（費用）：Sonnet 4.5 料金 $3/$15 per MTok（出典：[BroadRouter 料金表](https://broadrouter.com/llm-api-pricing/claude-sonnet-4-5/)、2026-11-18 確認）。1token≒1–2 字と仮定すると *(未確認)* 入力 0.6k–4k tokens → $0.002–0.012、出力 ~0.3k tokens → ~$0.005。合計 ≒$0.01–0.02／回。更新回数は 30 秒沈黙のみなら上限 60 回／30 分。確定ターン頻度を 1 分 2–4 件と仮定すると *(未確認)* 新規 3 件条件で 20–30 回が上限側になり、沈黙条件で間引かれて十数回と仮定。30 分セッションで仮に 15 回 → ≒$0.15–0.30。本見積もりは API プロバイダ前提で、グラフ抽出費（0001 Q5 で承認済み）に積み増しになる。合算の実測はタスク 4 で行う。
+机上見積もり（費用）：Sonnet 4.5 料金 $3/$15 per MTok（出典：[Anthropic 公式 List Prices（2026-06-29）](https://www-cdn.anthropic.com/files/4zrzovbb/website/53da0764b66f75f6cc5521ed77e3e6426f144989.pdf)。ただしモデルは利用者の要約モデルに従う）。1token≒1–2 字と仮定すると *(未確認)* 入力 0.6k–4k tokens → $0.002–0.012、出力 ~0.3k tokens → ~$0.005。合計 ≒$0.006–0.017／回。更新回数は件数トリガー支配で 30 分に 15–25 回と仮定すると *(未確認)* ≒$0.1–0.4。graph（約 110 回／時、0001 §計測）に枠（約 30–50 回／時）が加わる。費用合算の実測はタスク 4 で行う。
 
-トークン換算・抽出精度（JSON 遵守率）・遅延は机上 *(未確認)*。実装後に実測して本 ADR を更新する。
+トークン換算・抽出精度（patch 遵守率）・遅延は机上 *(未確認)*。実装後に実測して本 ADR を更新する。
 
 ## 影響
 
-- 公開 API・イベント・設定・保存形式の変化：新規 broker subject なし（consumer 内完結、UI は共有バッファ経由）。`AppSettings` に 2 フィールド追加（`Option`＋`serde(default)` で後方互換）。DB に `framework_sheets` 表を追加（`IF NOT EXISTS`、移行不要）。SessionStore・core の変更なし（`complete()`／`LlmFactory` は利用のみ）。
-- プライバシー：外部送信先は要約と同一（選択中の provider）。送信内容は文字起こし抜粋＋枠状態。保存はローカルのみ。RAG は使わない。ただし送信は終了時 1 回から録音中の反復送信に変わるため、設定 UI にライブ送信の説明文を付ける（タスク 3 の受け入れ条件）＋既定 OFF で対応する。
+- 公開 API・イベント・設定・保存形式の変化：新規 broker subject なし（consumer 内完結、UI は共有バッファ経由）。新 crate `framework-sheet`（純粋ロジック。`discussion-diagram` にならい Linux でテストし、`app-build.yml` の linux ジョブに足す）。`AppSettings` に 1 フィールド追加（`Option`＋`serde(default)` で後方互換）。DB に `framework_sheets` 表を追加（`IF NOT EXISTS`、移行不要）。SessionStore・core の変更なし。
+- プライバシー：外部送信先は要約と同一（選択中の provider）。送信内容は文字起こし抜粋＋枠状態。保存はローカルのみ。RAG は使わない。送信は録音中の反復送信になるため、開始 UI と設定画面に説明文（coachee 同意の注意含む）を付ける＋既定 OFF（Q5）で対応する。
 - 失敗したときの挙動：枠は前回値を保持、エラー表示、次回再試行。録音は止めない。
-- 未確認の前提 *(未確認)*：トークン数・費用・遅延・抽出精度。0003／0005 欠番の予約有無（in-flight の形跡なしのため 0008 を採番。予約があれば改番する）。
+- 未確認の前提 *(未確認)*：トークン数・費用・遅延・抽出精度。0005 は PR #39（`feat/decision-history`、OPEN）で使用中のため 0008 採番を維持する。0003 は全ブランチに形跡なし（理由不明。予約が判明したら改番する）。
 
 ## 実装の分割
 
 | 順 | repo | タスク | 依存 | 受け入れ条件 |
 | --- | --- | --- | --- | --- |
-| 1 | app | 枠モデル＋プロンプト＋JSON パース／検証（`framework.rs` 新規） | — | 単体テスト（正常・空枠・不正 JSON・未知キー無視）＋変異 1 件。`desktop` のテストは CI（Win／Mac）で緑 |
-| 2 | app | `FrameworkConsumer`（DB 取り込み・debounce・`complete()`・保存・手動更新）＋`LlmFactory::framework()`（触るファイル：`framework_consumer.rs` 新規、`llm_factory.rs`、`actions.rs`、`app_state.rs`、`app_settings.rs`） | 1 | fake backend でのテスト（自動／手動／終了時／失敗時保持）＋変異 1 件。CI で緑。録音開始に触るため PR 本文に「実機確認が必要」 |
-| 3 | app | UI（表＋0004 アダプタ経由マップ＋更新ボタン＋設定） | 2 | CI 3 ジョブ緑＋owner 実機確認（録音中の表示更新）。設定 UI にライブ送信の説明文を付ける |
+| 1 | app | 新 crate `framework-sheet`：枠モデル＋プロンプト組み立て＋patch 検証／適用 | — | 単体テスト（正常・空枠・不正 JSON・非空→空の拒否・未知キー無視）＋変異 1 件。`cargo test -p framework-sheet` が Linux で緑 |
+| 2 | app | `FrameworkConsumer`（DB 取り込み・debounce・`complete()`・保存・手動更新）＋`LlmFactory::framework()`（触るファイル：`framework_consumer.rs` 新規、`llm_factory.rs`、`actions.rs`、`app_state.rs`、`app_settings.rs`、`main.rs`、`control_server.rs` のテスト。`ScriptedLlm` は default メソッドのため触らない） | 1 | fake backend でのテスト（自動／手動／終了時／失敗時保持・単一 executor・rev 比較）＋変異 1 件。CI で緑。録音開始に触るため PR 本文に「実機確認が必要」 |
+| 3 | app | UI（開始 UI の per-session トグル＋表＋0004 アダプタ経由マップ＋更新ボタン＋設定説明文） | 2 | CI 3 ジョブ緑＋owner 実機確認（録音中の表示更新、Windows） |
 | 4 | app | 実測（トークン・費用・遅延・精度、グラフとの合算含む）と本 ADR の更新 | 3 | 合成＋実セッションでの計測値を ADR に反映。実セッション計測は集計値のみ記録し、本文・ログを残さない。費用は owner の provider 設定で発生するため実施前に確認 |
 
 ## 改訂履歴
@@ -98,3 +115,4 @@ B の具体化：
 | 版 | 内容 |
 | --- | --- |
 | r1 | 初版（Proposed）。古い checkout 由来の旧 0001 草案（Opus レビュー M1–M4／m1–m6 反映済み）を `origin/main` に整合させ 0008 に改番。 |
+| r2 | Opus round 1（M1–M5／m1–m8）反映。OR トリガー、slot patch、Windows 限定、A2／A3 追加、per-session 有効化（Q5）、新 crate、3 本目接続の safeguard、公式料金出典、算術訂正、Q4 承認。 |
