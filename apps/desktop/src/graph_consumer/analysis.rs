@@ -1,11 +1,12 @@
 //! Conflict-cloud analysis (ADR 0006 sections 3, 7 and 8): create, read, delete and
-//! edit a saved analysis. The screen that calls these is task 3b.
+//! edit a saved analysis. The screen that calls these is `conflict_cloud_view.rs`
+//! (Windows only), so other builds see them unused.
 //!
 //! An analysis runs apart from recording, transcription and graph extraction: it
 //! never takes the session executor (`Session::execution`) or the recorder's
 //! `SessionStore`, and it never touches the graph's failure count or status. A
 //! failure is only a fixed message for the analysis screen.
-#![allow(dead_code)] // Called by the analysis screen in task 3b.
+#![cfg_attr(not(any(windows, test)), allow(dead_code))]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -154,7 +155,8 @@ impl GraphConsumer {
     }
 
     /// The conditions that need no backend: the same gate as the graph's, no other
-    /// analysis running, no rebuild. The backend itself is checked when creating.
+    /// analysis running, no rebuild. Whether a backend can be built (a provider the
+    /// graph supports, a key) is `analysis_ready`.
     pub fn analysis_gate(&self, sid: SessionId) -> Result<(), AnalysisError> {
         self.analysis_gate_with(sid, cfg!(windows))
     }
@@ -172,6 +174,35 @@ impl GraphConsumer {
             return Err(AnalysisError::Rebuilding);
         }
         Ok(())
+    }
+
+    /// The gate, then whether the backend can be built: the reason the button is
+    /// disabled before it is pressed (ADR 0006 section 3). It is the reason the graph
+    /// gives at the start of a recording (`status(sid).disabled_reason`): the same
+    /// `backend()` decides both, so a codex CLI or a missing key shows up here and
+    /// not as a failure after the press (PR #45 review m2).
+    pub async fn analysis_ready(self: &Arc<Self>, sid: SessionId) -> Result<(), AnalysisError> {
+        let consumer = self.clone();
+        self.analysis_ready_with(sid, cfg!(windows), move |settings| async move {
+            consumer.backend(cfg!(windows), settings).await
+        })
+        .await
+    }
+
+    pub(super) async fn analysis_ready_with<F>(
+        &self,
+        sid: SessionId,
+        windows: bool,
+        load_backend: impl FnOnce(AppSettings) -> F,
+    ) -> Result<(), AnalysisError>
+    where
+        F: std::future::Future<Output = Result<Backend, DisabledReason>>,
+    {
+        self.analysis_gate_with(sid, windows)?;
+        load_backend(self.effective_settings())
+            .await
+            .map(drop)
+            .map_err(AnalysisError::Disabled)
     }
 
     /// The live graph and the generation it was read under. A rebuild before,
