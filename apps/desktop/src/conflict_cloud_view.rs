@@ -514,7 +514,7 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
     rsx! {
         section { aria_label: "対立解消図", style: "width: 100%; min-width: 0;",
             p { class: "hint",
-                "案が対立している問いから、共通の目的・要望・前提を図にします。作るときだけ、その問いに関わる発言を要約と同じ要約先に送ります。"
+                "案が対立している問いから、共通の目的・要望・前提を図にします。作るときだけ、この問いと案・賛否・決定の内容、会議のほかの議題名（最大 5 件）、それらの根拠の発言（話者名を含む）を、議論グラフと同じ要約先に送ります。"
             }
             if let Some(error) = load_error() {
                 p { class: "hint", role: "status", "{error}" }
