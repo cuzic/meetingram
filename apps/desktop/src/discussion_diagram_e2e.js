@@ -21,7 +21,7 @@ async function trials(count, limit) {
   let fast = 0;
   for (let i = 0; i < 10; i++) {
     const start = performance.now();
-    const result = await globalThis.__meetingramDiagram({ version: 1, root });
+    const result = await globalThis.__meetingramDiagram({ version: 2, kind: 'map', root });
     if (!result.svg) throw new Error('diagram_fixture_failed');
     const image = new Image();
     image.src = 'data:image/svg+xml,' + encodeURIComponent(result.svg);
