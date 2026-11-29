@@ -154,8 +154,7 @@ fn assert_final(event: Option<SttEvent>, start: u64, end: u64) {
     }) if actual_start == start && actual_end == end));
 }
 
-#[tokio::test(start_paused = true)]
-async fn incremental_replay_applies_the_gold_graph() {
+async fn replayed_graph() -> discussion_graph::Graph {
     use discussion_graph::{apply_patch, build_incremental, parse_ops, Graph, DEFAULT_INPUT_LIMIT};
     use summarize::{CompletionRequest, Summarizer};
 
@@ -200,6 +199,113 @@ async fn incremental_replay_applies_the_gold_graph() {
         }
         graph = result.graph;
     }
+    graph
+}
+
+#[tokio::test(start_paused = true)]
+async fn incremental_replay_applies_the_gold_graph() {
+    let graph = replayed_graph().await;
     assert_eq!(graph.nodes.len(), 39);
     assert_eq!(graph.edges.len(), 32);
+}
+
+/// The Windows E2E asks for the cloud of this issue. The scripted reply must come
+/// out of the core's validation whole: nothing dropped, nothing downgraded, with
+/// both stated and inferred elements (so the screen has guesses to ground).
+#[tokio::test(start_paused = true)]
+async fn scripted_conflict_cloud_passes_the_core_validation() {
+    use discussion_graph::{
+        build_conflict_cloud_default, conflict_candidates, validate_cloud, Basis, CLOUD_SYSTEM,
+    };
+    use summarize::{CompletionRequest, Summarizer};
+
+    const ISSUE: &str = "復旧試験の合成入力で残った区間をどう見分けるか";
+    let graph = replayed_graph().await;
+    let candidate = conflict_candidates(&graph)
+        .into_iter()
+        .find(|candidate| graph.nodes[&candidate.issue].text == ISSUE)
+        .expect("the issue is a conflict candidate");
+    let summarizer = design().summarizer();
+    // Either order of the two positions must give a valid, coherent cloud.
+    for positions in [
+        candidate.default_pair.clone(),
+        [
+            candidate.default_pair[1].clone(),
+            candidate.default_pair[0].clone(),
+        ],
+    ] {
+        let prompt = build_conflict_cloud_default(
+            &graph,
+            &candidate.issue,
+            [positions[0].as_str(), positions[1].as_str()],
+        )
+        .unwrap();
+        let request = CompletionRequest::new(
+            CLOUD_SYSTEM,
+            prompt.user.clone(),
+            "scripted",
+            Duration::from_secs(30),
+        );
+        let response = summarizer.complete(&request).await.unwrap();
+        let cloud = validate_cloud(&response, &prompt).unwrap();
+        assert_eq!((cloud.dropped, cloud.downgraded), (0, 0), "{response}");
+        let diagram = cloud.diagram;
+        // B belongs to D and C to D2, whichever position is which.
+        let by_text = |text: &str| {
+            [&diagram.d, &diagram.d2]
+                .iter()
+                .position(|element| element.text == text)
+        };
+        assert_eq!(
+            by_text("区間番号を合成音声で読み上げる"),
+            Some(usize::from(
+                diagram.b.text != "失敗したとき、人が聞いて原因を説明できる"
+            ))
+        );
+        assert_eq!(diagram.a.basis, Basis::Inferred);
+        assert!(!diagram.a.related.is_empty());
+        let on: Vec<_> = diagram.assumptions.iter().map(|item| item.on).collect();
+        assert_eq!(on.len(), 5);
+        let inferred = diagram
+            .assumptions
+            .iter()
+            .filter(|item| item.basis == Basis::Inferred)
+            .count();
+        assert_eq!(inferred, 4);
+        assert_eq!(diagram.b.basis, Basis::Stated);
+        assert_eq!(diagram.c.basis, Basis::Stated);
+        assert!(diagram
+            .assumptions
+            .last()
+            .is_some_and(|item| item.on == discussion_graph::AssumptionOn::Dd));
+    }
+    // An issue the scenario does not script gets an unreadable reply.
+    let other = graph
+        .nodes
+        .values()
+        .find(|node| node.text == "どの順番でレビューするか")
+        .unwrap();
+    let positions: Vec<_> = conflict_candidates(&graph)
+        .into_iter()
+        .filter(|candidate| candidate.issue == other.nid)
+        .collect();
+    for candidate in positions {
+        let prompt = build_conflict_cloud_default(
+            &graph,
+            &candidate.issue,
+            [
+                candidate.default_pair[0].as_str(),
+                candidate.default_pair[1].as_str(),
+            ],
+        )
+        .unwrap();
+        let request = CompletionRequest::new(
+            CLOUD_SYSTEM,
+            prompt.user.clone(),
+            "scripted",
+            Duration::from_secs(30),
+        );
+        let response = summarizer.complete(&request).await.unwrap();
+        assert!(validate_cloud(&response, &prompt).is_err());
+    }
 }
