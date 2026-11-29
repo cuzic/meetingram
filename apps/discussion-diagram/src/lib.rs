@@ -965,6 +965,8 @@ mod tests {
                 { version: 1, kind: 'map', root: { label: 'x' } },
                 { version: 1, kind: 'cloud', cloud },
                 { version: 2, kind: 'crt' },
+                { version: 2, kind: 'map' },
+                { version: 2, kind: 'map', root: 'x' },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, d2: 'x'.repeat(121) } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'zz', text: 't' }] } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: Array(13).fill({ on: 'ab', text: 't' }) } },
@@ -978,7 +980,7 @@ mod tests {
             .expect("node is needed to run the bundled renderer (the CI Linux job installs it)");
         assert!(output.status.success(), "node failed");
         let results: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(results.len(), 7);
+        assert_eq!(results.len(), 9);
         for result in results {
             assert_eq!(result, serde_json::json!({"error": "invalid_input"}));
         }

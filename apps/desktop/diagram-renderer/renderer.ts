@@ -99,6 +99,8 @@ function sanitizeCloud(input: CloudInput): CloudInput | null {
 async function render(request: Request) {
   if (request?.version !== 2) return { error: 'invalid_input' };
   if (request.kind !== 'map' && request.kind !== 'cloud') return { error: 'invalid_input' };
+  // A map needs a `root` object (PR #45 review n2).
+  if (request.kind === 'map' && (!request.root || typeof request.root !== 'object')) return { error: 'invalid_input' };
   const cleanCloud = request.kind === 'cloud' ? sanitizeCloud(request.cloud) : null;
   if (request.kind === 'cloud' && !cleanCloud) return { error: 'invalid_input' };
   if (active) return { error: 'busy' };
