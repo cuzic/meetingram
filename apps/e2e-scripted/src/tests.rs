@@ -263,7 +263,26 @@ async fn scripted_conflict_cloud_passes_the_core_validation() {
             ))
         );
         assert_eq!(diagram.a.basis, Basis::Inferred);
-        assert!(!diagram.a.related.is_empty());
+        // Every guess has utterances to offer, so the E2E can ground one.
+        let guesses = [&diagram.a]
+            .into_iter()
+            .chain(
+                diagram
+                    .assumptions
+                    .iter()
+                    .flat_map(|item| item.injection.as_ref()),
+            )
+            .map(|element| (element.basis, &element.related))
+            .chain(
+                diagram
+                    .assumptions
+                    .iter()
+                    .map(|item| (item.basis, &item.related)),
+            )
+            .filter(|(basis, _)| *basis == Basis::Inferred);
+        for (_, related) in guesses {
+            assert!(!related.is_empty());
+        }
         let on: Vec<_> = diagram.assumptions.iter().map(|item| item.on).collect();
         assert_eq!(on.len(), 5);
         let inferred = diagram
