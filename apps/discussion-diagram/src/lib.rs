@@ -1,5 +1,6 @@
 use discussion_graph::{
-    build_outline, detect_gaps, EdgeKind, Graph, Node, NodeKind, OutlineNode, Review, Status,
+    build_outline, detect_gaps, truncate_utf16, AssumptionOn, Basis, CloudDiagram, CloudElement,
+    EdgeKind, Graph, Node, NodeKind, OutlineNode, Review, Status, CLOUD_TEXT_UNITS,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -16,7 +17,41 @@ pub enum ProjectionError {
 #[derive(Serialize)]
 pub struct Diagram {
     version: u8,
+    kind: &'static str,
     root: Branch,
+}
+
+/// The renderer contract version (ADR 0006 section 6). Version 1 is not accepted.
+const CONTRACT_VERSION: u8 = 2;
+
+/// The mark put before an inferred element (4 UTF-16 units; ADR 0006 section 6).
+pub const INFERRED_MARK: &str = "〔推測〕";
+
+/// The request for a conflict cloud: `{version: 2, kind: "cloud", cloud}`.
+#[derive(Serialize)]
+pub struct CloudRequest {
+    version: u8,
+    kind: &'static str,
+    cloud: Cloud,
+}
+
+#[derive(Serialize)]
+struct Cloud {
+    a: String,
+    b: String,
+    c: String,
+    d: String,
+    d2: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    assumptions: Vec<CloudArrowAssumption>,
+}
+
+#[derive(Serialize)]
+struct CloudArrowAssumption {
+    on: AssumptionOn,
+    text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    injection: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -118,11 +153,75 @@ pub fn project(
     if root.children.is_empty() {
         return Err(ProjectionError::Empty);
     }
-    let diagram = Diagram { version: 1, root };
+    let diagram = Diagram {
+        version: CONTRACT_VERSION,
+        kind: "map",
+        root,
+    };
     if serde_json::to_vec(&diagram).map_or(true, |json| json.len() > 128 * 1024) {
         return Err(ProjectionError::Limit);
     }
     Ok(diagram)
+}
+
+const MAX_CLOUD_ASSUMPTIONS: usize = 12;
+
+/// Project a validated analysis into the renderer's `cloud` input. An `inferred`
+/// element gets the mark in front; D, D2 and `stated` elements (including the ones
+/// a person grounded) never do. The body is cut to 116 UTF-16 units first, so the
+/// marked text never exceeds svg-diagram's 120.
+pub fn project_cloud(cloud: &CloudDiagram) -> Result<CloudRequest, ProjectionError> {
+    if cloud.assumptions.len() > MAX_CLOUD_ASSUMPTIONS {
+        return Err(ProjectionError::Limit);
+    }
+    let mut assumptions = Vec::with_capacity(cloud.assumptions.len());
+    for item in &cloud.assumptions {
+        assumptions.push(CloudArrowAssumption {
+            on: item.on,
+            text: cloud_text(&item.text, item.basis == Basis::Inferred)?,
+            injection: item
+                .injection
+                .as_ref()
+                .map(|injection| cloud_element(injection, true))
+                .transpose()?,
+        });
+    }
+    let request = CloudRequest {
+        version: CONTRACT_VERSION,
+        kind: "cloud",
+        cloud: Cloud {
+            a: cloud_element(&cloud.a, true)?,
+            b: cloud_element(&cloud.b, true)?,
+            c: cloud_element(&cloud.c, true)?,
+            d: cloud_element(&cloud.d, false)?,
+            d2: cloud_element(&cloud.d2, false)?,
+            assumptions,
+        },
+    };
+    if serde_json::to_vec(&request).map_or(true, |json| json.len() > 128 * 1024) {
+        return Err(ProjectionError::Limit);
+    }
+    Ok(request)
+}
+
+fn cloud_element(element: &CloudElement, may_mark: bool) -> Result<String, ProjectionError> {
+    cloud_text(&element.text, may_mark && element.basis == Basis::Inferred)
+}
+
+fn cloud_text(text: &str, mark: bool) -> Result<String, ProjectionError> {
+    let plain: String = text
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let body = truncate_utf16(plain.trim(), CLOUD_TEXT_UNITS);
+    if body.is_empty() {
+        return Err(ProjectionError::Empty);
+    }
+    Ok(if mark {
+        format!("{INFERRED_MARK}{body}")
+    } else {
+        body.to_owned()
+    })
 }
 
 fn check_limit(label: &str, depth: usize, remaining: &mut usize) -> Result<(), ProjectionError> {
@@ -688,5 +787,183 @@ mod tests {
         ));
         graph.nodes.remove("n098");
         assert!(project(&graph, None, 0.6, String::new()).is_ok());
+    }
+
+    fn cloud_json(value: serde_json::Value) -> CloudDiagram {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn element(text: &str, basis: &str) -> serde_json::Value {
+        serde_json::json!({"text": text, "basis": basis})
+    }
+
+    fn sample_cloud() -> CloudDiagram {
+        cloud_json(serde_json::json!({
+            "a": element("共通の目的", "inferred"),
+            "b": {"text": "言われた要望", "basis": "stated", "grounds": ["u1"]},
+            "c": {"text": "人が根拠を付けた要望", "basis": "stated", "grounds": ["u2"], "by": "user"},
+            // D and D2 are always stated; a stored `inferred` must still get no mark.
+            "d": element("案その1", "inferred"),
+            "d2": {"text": "案その2", "basis": "stated", "grounds": ["u3"]},
+            "assumptions": [
+                {"on": "ab", "text": "推測の前提", "basis": "inferred",
+                 "injection": element("推測の打ち手", "inferred")},
+                {"on": "dd", "text": "言われた前提", "basis": "stated", "grounds": ["u4"],
+                 "injection": element("言われた打ち手", "stated")}
+            ],
+            "input_uids": ["u1", "u2", "u3", "u4"]
+        }))
+    }
+
+    #[test]
+    fn cloud_projection_marks_only_inferred_elements() {
+        let json = serde_json::to_value(project_cloud(&sample_cloud()).unwrap()).unwrap();
+        assert_eq!(json["version"], 2);
+        assert_eq!(json["kind"], "cloud");
+        let cloud = &json["cloud"];
+        assert_eq!(cloud["a"], "〔推測〕共通の目的");
+        assert_eq!(cloud["b"], "言われた要望");
+        // A person's grounding makes it stated: the mark is gone.
+        assert_eq!(cloud["c"], "人が根拠を付けた要望");
+        assert_eq!(cloud["d"], "案その1");
+        assert_eq!(cloud["d2"], "案その2");
+        let assumptions = cloud["assumptions"].as_array().unwrap();
+        assert_eq!(assumptions[0]["on"], "ab");
+        assert_eq!(assumptions[0]["text"], "〔推測〕推測の前提");
+        assert_eq!(assumptions[0]["injection"], "〔推測〕推測の打ち手");
+        assert_eq!(assumptions[1]["on"], "dd");
+        assert_eq!(assumptions[1]["text"], "言われた前提");
+        assert_eq!(assumptions[1]["injection"], "言われた打ち手");
+    }
+
+    #[test]
+    fn marked_text_cut_at_116_units_never_exceeds_120() {
+        assert_eq!(INFERRED_MARK.encode_utf16().count(), 4);
+        // Surrogate pairs (2 units each) and a pair straddling the cut.
+        for body in [
+            "あ".repeat(200),
+            "𠮷".repeat(100),
+            format!("あ{}", "𠮷".repeat(100)),
+        ] {
+            let mut value = serde_json::to_value(sample_cloud()).unwrap();
+            value["a"]["text"] = body.clone().into();
+            value["d"]["text"] = body.clone().into();
+            value["assumptions"][0]["text"] = body.clone().into();
+            value["assumptions"][0]["injection"]["text"] = body.into();
+            let json = serde_json::to_value(project_cloud(&cloud_json(value)).unwrap()).unwrap();
+            let texts = [
+                &json["cloud"]["a"],
+                &json["cloud"]["d"],
+                &json["cloud"]["assumptions"][0]["text"],
+                &json["cloud"]["assumptions"][0]["injection"],
+            ];
+            for text in texts {
+                let units = text.as_str().unwrap().encode_utf16().count();
+                assert!(units <= 120, "{units}");
+            }
+            // The marked one is the cut body plus 4 units; the unmarked D has no mark.
+            assert!(json["cloud"]["a"]
+                .as_str()
+                .unwrap()
+                .starts_with(INFERRED_MARK));
+            assert!(!json["cloud"]["d"]
+                .as_str()
+                .unwrap()
+                .starts_with(INFERRED_MARK));
+            assert!(json["cloud"]["d"].as_str().unwrap().encode_utf16().count() <= 116);
+        }
+    }
+
+    #[test]
+    fn cloud_projection_rejects_empty_text_and_too_many_assumptions() {
+        let mut value = serde_json::to_value(sample_cloud()).unwrap();
+        value["b"]["text"] = " \n ".into();
+        assert!(matches!(
+            project_cloud(&cloud_json(value)),
+            Err(ProjectionError::Empty)
+        ));
+        let mut value = serde_json::to_value(sample_cloud()).unwrap();
+        let one = value["assumptions"][0].clone();
+        value["assumptions"] = vec![one; 13].into();
+        assert!(matches!(
+            project_cloud(&cloud_json(value)),
+            Err(ProjectionError::Limit)
+        ));
+    }
+
+    #[test]
+    fn map_projection_uses_contract_version_2() {
+        let mut graph = Graph::default();
+        graph
+            .nodes
+            .insert("q".into(), node("q", NodeKind::Issue, Status::Open));
+        let json = project_json(&graph);
+        assert_eq!(json["version"], 2);
+        assert_eq!(json["kind"], "map");
+    }
+
+    #[test]
+    fn accepts_pinned_cloud_output_and_still_the_map() {
+        let cloud = include_str!("../tests/fixtures/rendered-cloud.svg");
+        assert!(valid_svg(cloud));
+        assert!(valid_svg(include_str!(
+            "../tests/fixtures/rendered-map.svg"
+        )));
+        // A text edit does not matter, a new element or attribute does.
+        for (from, to) in [
+            ("<rect ", "<circle "),
+            ("<path ", "<polygon "),
+            ("<rect ", "<rect onclick=\"x()\" "),
+            ("<rect ", "<rect filter=\"url(#f)\" "),
+            ("<path ", "<path marker-end=\"url(#m)\" "),
+            ("<text ", "<text font-family=\"serif\" "),
+            ("<text ", "<text transform=\"rotate(3)\" "),
+            ("<path ", "<path stroke-opacity=\"0.5\" "),
+            ("fill=\"#dce9f7\"", "fill=\"url(#grad)\""),
+            ("<title ", "<desc xml:space=\"preserve\" "),
+        ] {
+            assert!(cloud.contains(from), "{from}");
+            let changed = cloud.replacen(from, to, 1);
+            assert!(!valid_svg(&changed), "{to}");
+        }
+    }
+
+    /// The renderer is bundled JS; run the real bundle in Node (no DOM is needed
+    /// before the input is checked) to see that it refuses version 1.
+    #[test]
+    fn renderer_refuses_version_1_and_malformed_cloud_input() {
+        let renderer = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../desktop/diagram-renderer/renderer.js"
+        );
+        let script = r#"
+            const vm = require('node:vm');
+            vm.runInThisContext(require('node:fs').readFileSync(process.argv[1], 'utf8'));
+            const render = globalThis.__meetingramDiagram;
+            const cloud = { a: 'a', b: 'b', c: 'c', d: 'd', d2: 'e' };
+            (async () => {
+              const out = [];
+              for (const request of [
+                { version: 1, root: { label: 'x' } },
+                { version: 1, kind: 'map', root: { label: 'x' } },
+                { version: 1, kind: 'cloud', cloud },
+                { version: 2, kind: 'crt' },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, d2: 'x'.repeat(121) } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'zz', text: 't' }] } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: Array(13).fill({ on: 'ab', text: 't' }) } },
+              ]) out.push(await render(request));
+              console.log(JSON.stringify(out));
+            })();
+        "#;
+        let output = std::process::Command::new("node")
+            .args(["-e", script, renderer])
+            .output()
+            .expect("node is needed to run the bundled renderer (the CI Linux job installs it)");
+        assert!(output.status.success(), "node failed");
+        let results: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(results.len(), 7);
+        for result in results {
+            assert_eq!(result, serde_json::json!({"error": "invalid_input"}));
+        }
     }
 }

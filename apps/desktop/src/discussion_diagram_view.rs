@@ -30,10 +30,10 @@ struct Image {
     warning: bool,
 }
 
-async fn render(diagram: discussion_diagram::Diagram) -> Result<(String, u32, bool), &'static str> {
-    async fn run(
-        diagram: discussion_diagram::Diagram,
-    ) -> Result<(String, u32, bool), &'static str> {
+/// Render a version 2 request (`discussion_diagram::Diagram` for the map,
+/// `CloudRequest` for the conflict cloud; ADR 0006 section 6).
+async fn render(diagram: impl serde::Serialize) -> Result<(String, u32, bool), &'static str> {
+    async fn run(diagram: impl serde::Serialize) -> Result<(String, u32, bool), &'static str> {
         let ready = document::eval("return typeof globalThis.__meetingramDiagram === 'function';")
             .join::<bool>()
             .await

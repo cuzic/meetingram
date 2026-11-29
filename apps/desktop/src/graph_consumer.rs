@@ -22,6 +22,8 @@ use transcript_event::EventEnvelope;
 
 use crate::app_settings::AppSettings;
 
+pub(crate) mod analysis;
+
 #[derive(Clone, Copy)]
 struct Window {
     utterances: usize,
@@ -165,6 +167,8 @@ pub struct GraphConsumer {
     llm: Arc<dyn crate::llm_factory::LlmFactory>,
     settings: Arc<Mutex<AppSettings>>,
     sessions: Mutex<Sessions>,
+    // At most one analysis runs in the whole app (ADR 0006 section 3).
+    analysis_running: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) struct Backend {
@@ -198,6 +202,7 @@ impl GraphConsumer {
             llm,
             settings,
             sessions: Mutex::default(),
+            analysis_running: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -2650,5 +2655,459 @@ mod tests {
             .lines()
             .any(|line| line.contains("graph patch saved") && line.contains(&f.sid.to_string())));
         assert!(!log.contains(text));
+    }
+
+    // Conflict-cloud analysis (ADR 0006 sections 3 and 7).
+    use super::analysis::{AnalysisError, EditOp};
+    use discussion_graph::store::StoredAnalysis;
+    use discussion_graph::{Basis, CloudDiagram, ElementKey};
+
+    const CONFLICT_PATCH: &str = r#"{"ops":[
+        {"op":"add_node","tmp":"q","kind":"issue","text":"Synthetic issue","confidence":1,"grounds":[{"uid":"u1"}]},
+        {"op":"add_node","tmp":"p1","kind":"position","text":"Synthetic option one","confidence":1,"grounds":[{"uid":"u1"}]},
+        {"op":"add_node","tmp":"p2","kind":"position","text":"Synthetic option two","confidence":1,"grounds":[{"uid":"u1"}]},
+        {"op":"add_edge","src":"p1","dst":"q","kind":"responds_to","confidence":1,"grounds":[{"uid":"u1"}]},
+        {"op":"add_edge","src":"p2","dst":"q","kind":"responds_to","confidence":1,"grounds":[{"uid":"u1"}]}
+    ]}"#;
+    const CLOUD_RESPONSE: &str = r#"{
+        "a":{"text":"Synthetic shared goal","basis":"inferred"},
+        "b":{"text":"Synthetic need one","basis":"stated","grounds":["u1"]},
+        "c":{"text":"Synthetic need two","basis":"inferred"},
+        "d":{"text":"Synthetic action one"},
+        "d2":{"text":"Synthetic action two"},
+        "assumptions":[{"on":"dd","text":"Synthetic assumption","basis":"inferred",
+            "injection":{"text":"Synthetic injection","basis":"inferred"}}]}"#;
+
+    /// A session whose graph has one issue with two positions.
+    async fn conflict_fixture() -> (Fixture, String, [String; 2]) {
+        let f = Fixture::new();
+        f.append("synthetic utterance", false);
+        let (fake, _) = Fake::scripted(0..0, vec![CONFLICT_PATCH], false);
+        f.post(PostMeeting::Continue, fake).await.unwrap();
+        let (_, candidates) = f.consumer.conflict_candidates(f.sid).await.unwrap();
+        assert_eq!(candidates.len(), 1);
+        let candidate = candidates.into_iter().next().unwrap();
+        (f, candidate.issue, candidate.default_pair)
+    }
+
+    async fn create_with(
+        f: &Fixture,
+        fake: Arc<Fake>,
+        issue: &str,
+        pair: &[String; 2],
+    ) -> Result<StoredAnalysis, AnalysisError> {
+        f.consumer
+            .create_conflict_cloud_with(
+                f.sid,
+                issue.to_owned(),
+                pair.clone(),
+                true,
+                move |settings| async move { Ok(fake.backend(&settings)) },
+            )
+            .await
+    }
+
+    fn spawn_create(
+        f: &Fixture,
+        fake: Arc<Fake>,
+        issue: &str,
+        pair: &[String; 2],
+    ) -> tokio::task::JoinHandle<Result<StoredAnalysis, AnalysisError>> {
+        let consumer = f.consumer.clone();
+        let (sid, issue, pair) = (f.sid, issue.to_owned(), pair.clone());
+        tokio::spawn(async move {
+            consumer
+                .create_conflict_cloud_with(sid, issue, pair, true, move |settings| async move {
+                    Ok(fake.backend(&settings))
+                })
+                .await
+        })
+    }
+
+    #[tokio::test]
+    async fn conflict_cloud_is_validated_saved_and_listed() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let rev = f.consumer.status(f.sid).rev;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        let saved = create_with(&f, fake, &issue, &pair).await.unwrap();
+
+        let call = next_call(&mut calls).await;
+        assert_eq!(call.system, discussion_graph::CLOUD_SYSTEM);
+        assert_eq!(call.timeout, Duration::from_secs(120));
+        assert!(call.system.chars().count() + call.user.chars().count() <= DEFAULT_INPUT_LIMIT);
+        assert_eq!(saved.subject, format!("{issue}:{}:{}", pair[0], pair[1]));
+        assert_eq!(saved.based_on_rev, rev);
+        let body: CloudDiagram = serde_json::from_str(&saved.body_json).unwrap();
+        // D and D2 are copied from the graph, always stated, with the position's grounds.
+        assert_eq!(body.d.basis, Basis::Stated);
+        assert_eq!(body.d.grounds, ["u1"]);
+        assert_eq!(body.a.basis, Basis::Inferred);
+        assert_eq!(body.input_uids, ["u1"]);
+        assert!(!f.consumer.analysis_running());
+
+        let listed = f.consumer.list_analyses(f.sid).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        let loaded = f
+            .consumer
+            .load_analysis(f.sid, saved.subject.clone())
+            .await
+            .unwrap();
+        assert_eq!(loaded.unwrap().body_json, saved.body_json);
+        assert!(f
+            .consumer
+            .delete_analysis(f.sid, saved.subject.clone())
+            .await
+            .unwrap());
+        assert!(f
+            .consumer
+            .load_analysis(f.sid, saved.subject)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn unreadable_cloud_response_is_retried_once_then_fails_without_saving() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec!["not json", CLOUD_RESPONSE], false);
+        create_with(&f, fake, &issue, &pair).await.unwrap();
+        let first = next_call(&mut calls).await;
+        let second = next_call(&mut calls).await;
+        assert!(second.user.starts_with(&first.user));
+        assert!(second.user.ends_with("not_json"));
+        assert!(calls.try_recv().is_err());
+
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec!["not json", "{}"], false);
+        assert_eq!(
+            create_with(&f, fake, &issue, &pair).await.unwrap_err(),
+            AnalysisError::Unreadable
+        );
+        next_call(&mut calls).await;
+        next_call(&mut calls).await;
+        assert!(f.consumer.list_analyses(f.sid).await.unwrap().is_empty());
+        assert!(!f.consumer.analysis_running());
+    }
+
+    #[tokio::test]
+    async fn invalid_subject_disabled_graph_and_other_platforms_make_no_model_call() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        let unknown = [pair[0].clone(), "n99".to_owned()];
+        assert_eq!(
+            create_with(&f, fake.clone(), &issue, &unknown)
+                .await
+                .unwrap_err(),
+            AnalysisError::Subject
+        );
+        let same = [pair[0].clone(), pair[0].clone()];
+        assert_eq!(
+            create_with(&f, fake.clone(), &issue, &same)
+                .await
+                .unwrap_err(),
+            AnalysisError::Subject
+        );
+        let result = f
+            .consumer
+            .create_conflict_cloud_with(
+                f.sid,
+                issue.clone(),
+                pair.clone(),
+                false,
+                |settings| async move { Ok(fake.clone().backend(&settings)) },
+            )
+            .await;
+        assert_eq!(
+            result.unwrap_err(),
+            AnalysisError::Disabled(DisabledReason::Platform)
+        );
+        f.consumer.settings.lock().unwrap().graph_enabled = Some(false);
+        let (fake, _) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        assert_eq!(
+            create_with(&f, fake, &issue, &pair).await.unwrap_err(),
+            AnalysisError::Disabled(DisabledReason::Disabled)
+        );
+        assert!(calls.try_recv().is_err());
+        assert!(!f.consumer.analysis_running());
+    }
+
+    #[tokio::test]
+    async fn a_second_analysis_is_refused_while_one_runs() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], true);
+        let first = spawn_create(&f, fake.clone(), &issue, &pair);
+        next_call(&mut calls).await;
+        assert!(f.consumer.analysis_running());
+        assert_eq!(
+            f.consumer.analysis_gate_with(f.sid, true),
+            Err(AnalysisError::Busy)
+        );
+
+        let (second, mut second_calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        assert_eq!(
+            create_with(&f, second, &issue, &pair).await.unwrap_err(),
+            AnalysisError::Busy
+        );
+        assert!(second_calls.try_recv().is_err());
+        // The refused one did not free the slot of the running one.
+        assert!(f.consumer.analysis_running());
+
+        fake.first_block.as_ref().unwrap().add_permits(1);
+        first.await.unwrap().unwrap();
+        assert!(!f.consumer.analysis_running());
+        assert_eq!(f.consumer.analysis_gate_with(f.sid, true), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn no_analysis_is_made_while_the_graph_is_rebuilding() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let session = f.consumer.session(f.sid);
+        session.state().status.rebuilding = true;
+        assert_eq!(
+            f.consumer.analysis_gate_with(f.sid, true),
+            Err(AnalysisError::Rebuilding)
+        );
+        assert_eq!(
+            f.consumer.conflict_candidates(f.sid).await.unwrap_err(),
+            AnalysisError::Rebuilding
+        );
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        assert_eq!(
+            create_with(&f, fake, &issue, &pair).await.unwrap_err(),
+            AnalysisError::Rebuilding
+        );
+        assert!(calls.try_recv().is_err());
+        assert!(!f.consumer.analysis_running());
+    }
+
+    #[tokio::test]
+    async fn a_result_from_before_a_rebuild_is_not_saved() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], true);
+        let analysis = spawn_create(&f, fake.clone(), &issue, &pair);
+        next_call(&mut calls).await;
+        // A rebuild deletes the graph and its analyses and advances the generation.
+        f.consumer.sessions().revisions.entry(f.sid).or_default().1 += 1;
+        fake.first_block.as_ref().unwrap().add_permits(1);
+        assert_eq!(
+            analysis.await.unwrap().unwrap_err(),
+            AnalysisError::Rebuilding
+        );
+        assert!(f.consumer.list_analyses(f.sid).await.unwrap().is_empty());
+        assert!(!f.consumer.analysis_running());
+    }
+
+    /// The generation check and the write are one `db()`. A rebuild's generation bump
+    /// runs under the store's lock, so it is held back until the analysis' `db()` is
+    /// queued; a check made before the `db()` would pass and the write would follow it.
+    #[tokio::test]
+    async fn the_generation_is_checked_in_the_same_db_call_as_the_save() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], true);
+        let analysis = spawn_create(&f, fake.clone(), &issue, &pair);
+        next_call(&mut calls).await;
+
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let (consumer, sid) = (f.consumer.clone(), f.sid);
+        let bump = tokio::spawn({
+            let consumer = consumer.clone();
+            async move {
+                consumer
+                    .clone()
+                    .db(move |_store| {
+                        locked_tx.send(()).unwrap();
+                        go_rx.recv().unwrap();
+                        consumer.sessions().revisions.entry(sid).or_default().1 += 1;
+                        Ok(())
+                    })
+                    .await
+            }
+        });
+        tokio::task::spawn_blocking(move || locked_rx.recv().unwrap())
+            .await
+            .unwrap();
+        fake.first_block.as_ref().unwrap().add_permits(1);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        go_tx.send(()).unwrap();
+        bump.await.unwrap().unwrap();
+
+        assert_eq!(
+            analysis.await.unwrap().unwrap_err(),
+            AnalysisError::Rebuilding
+        );
+        assert!(f.consumer.list_analyses(f.sid).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn analysis_never_takes_the_session_executor_or_touches_graph_status() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let before = f.consumer.status(f.sid);
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], true);
+        let analysis = spawn_create(&f, fake.clone(), &issue, &pair);
+        next_call(&mut calls).await;
+        {
+            // Extraction and recording take this lock; the analysis must not hold it.
+            let session = f.consumer.session(f.sid);
+            assert!(session.execution.try_lock().is_ok());
+            assert!(!session.state().status.running);
+        }
+        fake.first_block.as_ref().unwrap().add_permits(1);
+        analysis.await.unwrap().unwrap();
+        let after = f.consumer.status(f.sid);
+        assert_eq!(
+            (before.running, before.failure_count, before.disabled_reason),
+            (after.running, after.failure_count, after.disabled_reason)
+        );
+        assert_eq!(before.rev, after.rev);
+    }
+
+    #[tokio::test]
+    async fn a_failed_analysis_leaves_a_running_recording_alone() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (live, _) = Fake::new(false, false);
+        let recording = f.start(live);
+        f.wait_for_status(|status| status.running).await;
+
+        let (failing, _) = Fake::scripted(0..usize::MAX, Vec::new(), false);
+        assert_eq!(
+            create_with(&f, failing, &issue, &pair).await.unwrap_err(),
+            AnalysisError::Provider
+        );
+        let status = f.consumer.status(f.sid);
+        assert_eq!(status.failure_count, 0);
+        assert_eq!(status.disabled_reason, None);
+        assert!(status.running);
+        assert!(f.consumer.session(f.sid).state().recording);
+
+        // A successful one during the recording works too, and nothing is stopped.
+        let (fake, _) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        create_with(&f, fake, &issue, &pair).await.unwrap();
+        assert!(f.consumer.status(f.sid).running);
+
+        f.stopped();
+        tokio::time::timeout(Duration::from_secs(5), recording)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_model_timeout_is_reported_and_frees_the_slot() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, mut calls) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], true);
+        // The call never returns; the 120-second bound ends it.
+        tokio::time::pause();
+        let analysis = spawn_create(&f, fake, &issue, &pair);
+        next_call(&mut calls).await;
+        tokio::time::advance(Duration::from_secs(121)).await;
+        assert_eq!(analysis.await.unwrap().unwrap_err(), AnalysisError::Timeout);
+        assert!(!f.consumer.analysis_running());
+        assert!(f.consumer.list_analyses(f.sid).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn people_ground_and_unground_elements_and_only_the_kind_is_logged() {
+        let (f, issue, pair) = conflict_fixture().await;
+        let (fake, _) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        let saved = create_with(&f, fake, &issue, &pair).await.unwrap();
+        let log = Log::default();
+        let writer = log.clone();
+        let _scoped = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::DEBUG)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        let edit = |revision: u64, key: ElementKey, op: EditOp| {
+            let consumer = f.consumer.clone();
+            let (sid, subject, created_at) =
+                (f.sid, saved.subject.clone(), saved.created_at.clone());
+            async move {
+                consumer
+                    .edit_analysis(sid, subject, created_at, revision, key, op)
+                    .await
+            }
+        };
+        let read = || async {
+            let row = f
+                .consumer
+                .load_analysis(f.sid, saved.subject.clone())
+                .await
+                .unwrap()
+                .unwrap();
+            (
+                serde_json::from_str::<CloudDiagram>(&row.body_json).unwrap(),
+                row.revision,
+            )
+        };
+
+        let (_, revision) = read().await;
+        let next = edit(revision, ElementKey::A, EditOp::Ground("u1".into()))
+            .await
+            .unwrap();
+        assert_eq!(next, revision + 1);
+        let (body, revision) = read().await;
+        assert_eq!(body.a.basis, Basis::Stated);
+        assert_eq!(body.a.grounds, ["u1"]);
+        assert_eq!(body.a.by, Some(discussion_graph::GroundedBy::User));
+
+        // A screen that read the old revision is refused and nothing is overwritten.
+        assert_eq!(
+            edit(revision - 1, ElementKey::C, EditOp::Ground("u1".into()))
+                .await
+                .unwrap_err(),
+            AnalysisError::Changed
+        );
+        assert_eq!(read().await.0.c.basis, Basis::Inferred);
+        for (key, op, expected) in [
+            (
+                ElementKey::C,
+                EditOp::Ground("u99".into()),
+                AnalysisError::UnknownUid,
+            ),
+            (
+                ElementKey::B,
+                EditOp::Ground("u1".into()),
+                AnalysisError::NotApplicable,
+            ),
+            (
+                ElementKey::B,
+                EditOp::Unground,
+                AnalysisError::NotApplicable,
+            ),
+            (
+                ElementKey::Assumption(5),
+                EditOp::Unground,
+                AnalysisError::UnknownKey,
+            ),
+        ] {
+            assert_eq!(edit(revision, key, op).await.unwrap_err(), expected);
+        }
+        edit(revision, ElementKey::A, EditOp::Unground)
+            .await
+            .unwrap();
+        let (body, _) = read().await;
+        assert_eq!((body.a.basis, body.a.by), (Basis::Inferred, None));
+        assert!(body.a.grounds.is_empty());
+
+        assert!(f
+            .consumer
+            .delete_analysis(f.sid, saved.subject.clone())
+            .await
+            .unwrap());
+        assert_eq!(
+            edit(revision, ElementKey::A, EditOp::Unground)
+                .await
+                .unwrap_err(),
+            AnalysisError::Missing
+        );
+
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("operation=\"ground\"") && log.contains("operation=\"unground\""));
+        for private in ["u1", "u99", "Synthetic", "assumptions"] {
+            assert!(!log.contains(private), "{private}");
+        }
     }
 }
