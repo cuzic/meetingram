@@ -36,7 +36,7 @@ const CLOUD_ASSUMPTIONS = 12;
 // svg-diagram's cloud has boxes of at most (width - 220) / 3 px and does not break
 // a long unbroken run (a URL, an identifier), so such a run overlaps its neighbour
 // and the render fails. A failed render is tried again on a wider figure; the first
-// width that renders is used (ADR 0006 round 1 m1).
+// width that renders is used (PR #45 review m1).
 const CLOUD_WIDTHS = [940, 1400, 2000, 3000] as const;
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
