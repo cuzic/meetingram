@@ -165,8 +165,8 @@ pub fn guess_counts(cloud: &CloudDiagram) -> (usize, usize) {
     )
 }
 
-/// An utterance a person can still attach to an element: any input utterance
-/// that is not already its ground. A ground is one `uid` only (ADR 0006 section 8).
+/// The other utterances a person can attach to an element: every input utterance
+/// that is not in its `related` list. A ground is one `uid` only (ADR 0006 section 8).
 pub fn other_utterances<'a>(cloud: &'a CloudDiagram, element: &ElementView<'_>) -> Vec<&'a str> {
     cloud
         .input_uids
