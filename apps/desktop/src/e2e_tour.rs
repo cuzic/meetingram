@@ -31,9 +31,10 @@ pub(super) fn use_tour(state: Arc<AppState>) {
 async fn run(state: Arc<AppState>, directory: &Path, steps: &[TourStep]) {
     let mut first = None;
     let mut second = None;
+    let mut marks = None;
     for (index, step) in steps.iter().enumerate() {
         let result = async {
-            execute(&state, step.action, &mut first, &mut second).await?;
+            execute(&state, step.action, &mut first, &mut second, &mut marks).await?;
             let number = index + 1;
             let ready = directory.join(format!("step-{number}-{}.ready", step.name));
             let shot = directory.join(format!("step-{number}.shot"));
@@ -87,6 +88,82 @@ async fn wait_status(
         condition(&status).then_some(status)
     })
     .await
+}
+
+/// The synthetic issue the scripted model has a conflict cloud for.
+const CLOUD_ISSUE: &str = "復旧試験の合成入力で残った区間をどう見分けるか";
+const CLOUD_READY: &str = r#"
+    const img = document.getElementById("meetingram-conflict-cloud");
+    return !!img && img.complete && img.naturalWidth > 0
+        && visible('table[aria-label="前提と打ち手"] tr[data-origin]').length > 0;
+"#;
+
+/// Finds the candidate button of `CLOUD_ISSUE`; with `click`, presses it.
+fn cloud_candidate_script(click: bool) -> String {
+    format!(
+        r#"
+        const button = visible('button[data-conflict-issue]')
+            .find(button => button.textContent.includes({issue}));
+        if (!button) return false;
+        button.scrollIntoView({{block: 'center'}});
+        if ({click} && button.dataset.selected !== 'true') button.click();
+        return true;
+        "#,
+        issue = serde_json::json!(CLOUD_ISSUE),
+    )
+}
+
+/// How many guesses (the 〔推測〕 mark) the drawn conflict cloud shows.
+async fn cloud_marks() -> Option<usize> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let source = dom::<String>(
+        r#"return document.getElementById("meetingram-conflict-cloud")?.getAttribute("src") ?? "";"#,
+    )
+    .await?;
+    let svg = STANDARD
+        .decode(source.strip_prefix("data:image/svg+xml;base64,")?)
+        .ok()?;
+    Some(String::from_utf8_lossy(&svg).matches("〔推測〕").count())
+}
+
+async fn scroll_to(selector: &str, block: &str) -> TourResult {
+    let body = format!(
+        "const element = visible({})[0]; if (!element) return false; element.scrollIntoView({{block: {}}}); return true;",
+        serde_json::json!(selector),
+        serde_json::json!(block),
+    );
+    wait(STEP_TIMEOUT, || async {
+        dom::<bool>(&body).await.filter(|done| *done)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Presses "SVG を保存" and waits for the file to equal what is on screen.
+async fn save_figure(image: &str, file: &str) -> TourResult {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let path = std::path::PathBuf::from(
+        std::env::var_os("MEETINGRAM_E2E_TOUR_DIR").ok_or("tour_directory_missing")?,
+    )
+    .join(file);
+    let script = format!(
+        r#"return document.getElementById({})?.getAttribute("src") ?? "";"#,
+        serde_json::json!(image)
+    );
+    let preview = dom::<String>(&script)
+        .await
+        .and_then(|url| {
+            STANDARD
+                .decode(url.strip_prefix("data:image/svg+xml;base64,")?)
+                .ok()
+        })
+        .ok_or("diagram_preview_missing")?;
+    click("button", "SVG を保存").await?;
+    wait(STEP_TIMEOUT, || async {
+        std::fs::read(&path).ok().filter(|saved| *saved == preview)
+    })
+    .await?;
+    Ok(())
 }
 
 const HISTORY: &str = r#"button[title="過去のセッション"]"#;
@@ -243,6 +320,7 @@ async fn execute(
     action: TourAction,
     first: &mut Option<String>,
     second: &mut Option<String>,
+    marks: &mut Option<usize>,
 ) -> TourResult {
     match action {
         TourAction::LiveOutline => {
@@ -312,6 +390,7 @@ async fn execute(
                 fast_30: u32,
                 fast_100: u32,
                 longest_task: u32,
+                long_run_width: u32,
             }
             let data = tokio::time::timeout(
                 STEP_TIMEOUT,
@@ -324,8 +403,14 @@ async fn execute(
                 fast_30 = data.fast_30,
                 fast_100 = data.fast_100,
                 longest_task_ms = data.longest_task,
+                cloud_long_run_width = data.long_run_width,
                 "scripted discussion map timing"
             );
+            // The retry must have widened the figure: 0 is a failed render, 940 the
+            // default width (no retry happened) (PR #47 review m2).
+            if data.long_run_width <= 940 {
+                return Err("diagram_long_run_not_widened");
+            }
             if data.fast_30 < 9 || data.fast_100 < 9 || data.longest_task > 500 {
                 return Err("diagram_timing_limit");
             }
@@ -366,20 +451,143 @@ async fn execute(
             click(HISTORY, "").await?;
         }
         TourAction::SaveDiscussionMap => {
-            use base64::{engine::general_purpose::STANDARD, Engine as _};
-            let path = std::path::PathBuf::from(
-                std::env::var_os("MEETINGRAM_E2E_TOUR_DIR").ok_or("tour_directory_missing")?,
-            )
-            .join("discussion-map.svg");
-            let preview = dom::<String>(r#"return document.getElementById("meetingram-discussion-map")?.getAttribute("src") ?? "";"#)
-                .await
-                .and_then(|url| STANDARD.decode(url.strip_prefix("data:image/svg+xml;base64,")?).ok())
-                .ok_or("diagram_preview_missing")?;
-            click("button", "SVG を保存").await?;
+            save_figure("meetingram-discussion-map", "discussion-map.svg").await?;
+        }
+        TourAction::ConflictCloudCandidates => {
+            click("#meetingram-kind-cloud", "").await?;
+            // The question this scenario's scripted model answers for.
             wait(STEP_TIMEOUT, || async {
-                std::fs::read(&path).ok().filter(|saved| *saved == preview)
+                dom::<bool>(&cloud_candidate_script(false))
+                    .await
+                    .filter(|found| *found)
             })
+            .await
+            .map_err(|_| "conflict_candidate_missing")?;
+        }
+        TourAction::ConflictCloud => {
+            wait(STEP_TIMEOUT, || async {
+                dom::<bool>(&cloud_candidate_script(true))
+                    .await
+                    .filter(|found| *found)
+            })
+            .await
+            .map_err(|_| "conflict_candidate_missing")?;
+            click("#meetingram-create-conflict-cloud", "対立解消図を作る").await?;
+            wait(STEP_TIMEOUT, || async {
+                dom::<bool>(CLOUD_READY).await.filter(|ready| *ready)
+            })
+            .await
+            .map_err(|_| "conflict_cloud_not_drawn")?;
+            let count = cloud_marks()
+                .await
+                .ok_or("conflict_cloud_preview_missing")?;
+            tracing::info!(marks = count, "scripted conflict cloud drawn");
+            if count == 0 {
+                return Err("conflict_cloud_without_marks");
+            }
+            *marks = Some(count);
+            scroll_to("#meetingram-conflict-cloud", "start").await?;
+        }
+        TourAction::ConflictCloudTable => {
+            // Guesses first: the table opens with the premises to check.
+            let counts = dom::<(usize, usize)>(
+                r#"
+                const check = visible('table[aria-label="前提と打ち手"] tbody[data-group="check"] tr[data-origin="inferred"]').length;
+                const all = visible('table[aria-label="前提と打ち手"] tr[data-origin]').length;
+                return [check, all];
+                "#,
+            )
+            .await
+            .ok_or("conflict_table_query_failed")?;
+            tracing::info!(
+                to_check = counts.0,
+                rows = counts.1,
+                "scripted conflict cloud table"
+            );
+            if counts.0 == 0 || counts.1 < counts.0 {
+                return Err("conflict_table_without_guesses");
+            }
+            scroll_to(r#"table[aria-label="前提と打ち手"]"#, "start").await?;
+        }
+        TourAction::SaveConflictCloud => {
+            save_figure("meetingram-conflict-cloud", "conflict-cloud.svg").await?;
+        }
+        TourAction::GroundConflictCloud => {
+            let before = marks.ok_or("conflict_cloud_marks_unknown")?;
+            let checks = r#"tbody[data-group="check"] tr[data-origin="inferred"]"#;
+            let check_count = format!(
+                "return visible({}).length;",
+                serde_json::json!(format!(r#"table[aria-label="前提と打ち手"] {checks}"#))
+            );
+            let guesses = dom::<usize>(&check_count)
+                .await
+                .ok_or("conflict_table_query_failed")?;
+            click(
+                r#"table[aria-label="前提と打ち手"] tbody[data-group="check"] button[data-element^="premise-"]"#,
+                "",
+            )
             .await?;
+            // A related utterance, else the other utterances of the input.
+            wait(STEP_TIMEOUT, || async {
+                dom::<bool>(
+                    r#"
+                    const root = visible('section[aria-label="要素の根拠"]')[0];
+                    if (!root) return false;
+                    const buttons = Array.from(root.querySelectorAll('button'));
+                    const ground = buttons.find(button => !button.disabled
+                        && button.textContent.trim() === 'この発言で述べられている');
+                    if (ground) {
+                        ground.scrollIntoView({block: 'center'});
+                        ground.click();
+                        return true;
+                    }
+                    const others = buttons.find(button =>
+                        button.textContent.trim() === '入力のほかの発言から選ぶ');
+                    if (others && !others.dataset.e2eOpened) {
+                        others.dataset.e2eOpened = 'true';
+                        others.click();
+                    }
+                    return false;
+                    "#,
+                )
+                .await
+                .filter(|done| *done)
+            })
+            .await
+            .map_err(|_| "conflict_ground_button_missing")?;
+            // The element is now stated by a person: its mark is gone from the
+            // figure and its row left the guesses.
+            wait(STEP_TIMEOUT, || async {
+                let now = cloud_marks().await?;
+                let left = dom::<usize>(&check_count).await?;
+                let grounded = dom::<usize>(
+                    r#"return visible('table[aria-label="前提と打ち手"] tr[data-origin="grounded"]').length;"#,
+                )
+                .await?;
+                (now + 1 == before && left + 1 == guesses && grounded == 1).then_some(())
+            })
+            .await
+            .map_err(|_| "conflict_ground_not_applied")?;
+            scroll_to(r#"table[aria-label="前提と打ち手"]"#, "start").await?;
+        }
+        TourAction::UngroundConflictCloud => {
+            let before = marks.ok_or("conflict_cloud_marks_unknown")?;
+            click(
+                r#"section[aria-label="要素の根拠"] button"#,
+                "付けた根拠を外す",
+            )
+            .await?;
+            wait(STEP_TIMEOUT, || async {
+                let now = cloud_marks().await?;
+                let grounded = dom::<usize>(
+                    r#"return visible('table[aria-label="前提と打ち手"] tr[data-origin="grounded"]').length;"#,
+                )
+                .await?;
+                (now == before && grounded == 0).then_some(())
+            })
+            .await
+            .map_err(|_| "conflict_unground_not_applied")?;
+            scroll_to(r#"table[aria-label="前提と打ち手"]"#, "start").await?;
         }
         TourAction::LiveEvidence => {
             wait_status(state, Duration::from_secs(80), |status| {

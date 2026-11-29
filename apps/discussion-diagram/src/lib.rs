@@ -5,6 +5,8 @@ use discussion_graph::{
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+pub mod panel;
+
 pub const MAX_SVG_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -928,6 +930,21 @@ mod tests {
         }
     }
 
+    /// A cloud with the most premises and long text (8 premises with injections, 110
+    /// units each), and one whose long unbroken text made the renderer widen the
+    /// figure to 3000px (ADR 0006 round 1 n1 and m1).
+    #[test]
+    fn accepts_pinned_eight_premise_and_widened_cloud_output() {
+        let eight = include_str!("../tests/fixtures/rendered-cloud-8.svg");
+        let widened = include_str!("../tests/fixtures/rendered-cloud-long.svg");
+        assert!(eight.matches("<text").count() > 40, "eight premises");
+        assert!(widened.contains("width=\"3000\""), "widened");
+        for svg in [eight, widened] {
+            assert!(valid_svg(svg));
+            assert!(!valid_svg(&svg.replacen("<rect ", "<circle ", 1)));
+        }
+    }
+
     /// The renderer is bundled JS; run the real bundle in Node (no DOM is needed
     /// before the input is checked) to see that it refuses version 1.
     #[test]
@@ -948,6 +965,8 @@ mod tests {
                 { version: 1, kind: 'map', root: { label: 'x' } },
                 { version: 1, kind: 'cloud', cloud },
                 { version: 2, kind: 'crt' },
+                { version: 2, kind: 'map' },
+                { version: 2, kind: 'map', root: 'x' },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, d2: 'x'.repeat(121) } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'zz', text: 't' }] } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: Array(13).fill({ on: 'ab', text: 't' }) } },
@@ -961,7 +980,7 @@ mod tests {
             .expect("node is needed to run the bundled renderer (the CI Linux job installs it)");
         assert!(output.status.success(), "node failed");
         let results: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(results.len(), 7);
+        assert_eq!(results.len(), 9);
         for result in results {
             assert_eq!(result, serde_json::json!({"error": "invalid_input"}));
         }

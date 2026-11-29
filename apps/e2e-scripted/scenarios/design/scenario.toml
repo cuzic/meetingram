@@ -37,6 +37,30 @@ name = "saved-discussion-map"
 action = "save_discussion_map"
 
 [[tour]]
+name = "conflict-cloud-candidates"
+action = "conflict_cloud_candidates"
+
+[[tour]]
+name = "conflict-cloud"
+action = "conflict_cloud"
+
+[[tour]]
+name = "conflict-cloud-table"
+action = "conflict_cloud_table"
+
+[[tour]]
+name = "saved-conflict-cloud"
+action = "save_conflict_cloud"
+
+[[tour]]
+name = "grounded-conflict-cloud"
+action = "ground_conflict_cloud"
+
+[[tour]]
+name = "ungrounded-conflict-cloud"
+action = "unground_conflict_cloud"
+
+[[tour]]
 name = "approved"
 action = "approve"
 

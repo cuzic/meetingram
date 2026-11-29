@@ -2831,6 +2831,56 @@ mod tests {
         assert!(!f.consumer.analysis_running());
     }
 
+    /// PR #45 review m2: the button is disabled with the backend's reason before it
+    /// is pressed, the same reason the graph records at the start of a recording.
+    #[tokio::test]
+    async fn analysis_is_not_ready_when_the_backend_cannot_be_built() {
+        let (f, _issue, _pair) = conflict_fixture().await;
+        for reason in [DisabledReason::Provider, DisabledReason::Backend] {
+            assert_eq!(
+                f.consumer
+                    .analysis_ready_with(f.sid, true, |_| async move { Err(reason) })
+                    .await,
+                Err(AnalysisError::Disabled(reason))
+            );
+            // The graph's own start-of-recording check gives the same reason.
+            let task = f
+                .consumer
+                .start_recording_with(f.sid, true, move |_| async move { Err(reason) })
+                .unwrap();
+            task.await.unwrap();
+            assert_eq!(f.consumer.status(f.sid).disabled_reason, Some(reason));
+            f.consumer.recording_stopped(f.sid);
+        }
+        let (fake, _) = Fake::scripted(0..0, vec![CLOUD_RESPONSE], false);
+        assert_eq!(
+            f.consumer
+                .analysis_ready_with(f.sid, true, |settings| async move {
+                    Ok(fake.backend(&settings))
+                })
+                .await,
+            Ok(())
+        );
+        // The gate comes first: another platform, or a graph that is switched off.
+        assert_eq!(
+            f.consumer
+                .analysis_ready_with(
+                    f.sid,
+                    false,
+                    |_| async move { Err(DisabledReason::Backend) }
+                )
+                .await,
+            Err(AnalysisError::Disabled(DisabledReason::Platform))
+        );
+        f.consumer.settings.lock().unwrap().graph_enabled = Some(false);
+        assert_eq!(
+            f.consumer
+                .analysis_ready_with(f.sid, true, |_| async move { Err(DisabledReason::Backend) })
+                .await,
+            Err(AnalysisError::Disabled(DisabledReason::Disabled))
+        );
+    }
+
     #[tokio::test]
     async fn a_second_analysis_is_refused_while_one_runs() {
         let (f, issue, pair) = conflict_fixture().await;
