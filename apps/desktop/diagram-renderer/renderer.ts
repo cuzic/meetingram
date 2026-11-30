@@ -95,15 +95,22 @@ const libBox = (box: CloudBox) => {
   return box.inferred ? { text: box.text, ...INFERRED_BOX } : box.text;
 };
 
-// An inferred injection of a stated assumption has no mark of its own in the
-// library, so it keeps the prefix; when the assumption is inferred its mark covers both.
+// The library's muted tone greys the injection line along with the number and body,
+// and has no mark for the injection alone. So, by (premise, injection):
+//   inferred, inferred or absent -> muted tone and the tag
+//   inferred, stated             -> the tag only (the stated injection stays unmuted)
+//   stated, inferred             -> the 〔推測〕 prefix on the injection
+//   stated, stated               -> nothing
 const libAssumption = (item: CloudAssumption) => {
-  const prefixed = item.injection !== undefined && item.injection_inferred === true && item.inferred !== true;
+  const injectionInferred = item.injection !== undefined && item.injection_inferred === true;
+  const injectionStated = item.injection !== undefined && !injectionInferred;
+  const prefixed = injectionInferred && item.inferred !== true;
+  const mark = item.inferred ? (injectionStated ? { tags: INFERRED_ASSUMPTION.tags } : INFERRED_ASSUMPTION) : {};
   return {
     on: item.on,
     text: item.text,
     ...(item.injection === undefined ? {} : { injection: prefixed ? INFERRED_PREFIX + item.injection : item.injection }),
-    ...(item.inferred ? INFERRED_ASSUMPTION : {}),
+    ...mark,
   };
 };
 

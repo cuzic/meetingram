@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="940" height="538" viewBox="0 0 940 538" role="img" aria-labelledby="svg-title">
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="577" viewBox="0 0 940 577" role="img" aria-labelledby="svg-title">
   <title id="svg-title">対立解消図</title>
   <style>
     text { font-family: 'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic','YuGothic',Meiryo,'Noto Sans JP',sans-serif; }
     .emoji { font-family: 'Noto Color Emoji','Segoe UI Emoji',sans-serif; }
   </style>
-  <rect x="0" y="0" width="940" height="538" fill="#ffffff"/>
+  <rect x="0" y="0" width="940" height="577" fill="#ffffff"/>
 
   <path d="M352,64 L304,64 L304,140 L264,140" fill="none" stroke="#22201b" stroke-width="2"/>
   <path d="M256,140 L268,135 L268,145 z" fill="#22201b"/>
@@ -30,8 +30,8 @@
   <text x="62" y="326" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">推測</text>
   <rect x="40" y="382" width="44" height="24" rx="12" fill="#6f6659"/>
   <text x="62" y="399" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">推測</text>
-  <rect x="40" y="435" width="44" height="24" rx="12" fill="#6f6659"/>
-  <text x="62" y="452" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">推測</text>
+  <rect x="40" y="474" width="44" height="24" rx="12" fill="#6f6659"/>
+  <text x="62" y="491" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">推測</text>
   <text x="137" y="150" text-anchor="middle" font-size="14" font-weight="700" fill="#6f6659">A：メンバー全員が無理なく</text>
   <text x="137" y="170" text-anchor="middle" font-size="14" font-weight="700" fill="#6f6659">続けられる運用で、顧客に</text>
   <text x="137" y="190" text-anchor="middle" font-size="14" font-weight="700" fill="#6f6659">価値を届け続けられる状態</text>
@@ -48,24 +48,26 @@
   <text x="20" y="353" text-anchor="start" font-size="14" fill="#22201b">2.</text>
   <text x="92" y="353" text-anchor="start" font-size="14" fill="#22201b">早く届けなければ、競合に顧客を奪われてしまう</text>
   <text x="92" y="373" text-anchor="start" font-size="14" fill="#1d5fa8">→ 〔推測〕提供する範囲を小さく区切り、先に一部の顧客へ試験的に公開する</text>
-  <text x="20" y="399" text-anchor="start" font-size="14" fill="#6f6659">3.</text>
-  <text x="92" y="399" text-anchor="start" font-size="14" fill="#6f6659">検証をしなければ、障害の原因となる不具合を見つけられない</text>
-  <text x="20" y="426" text-anchor="start" font-size="14" fill="#22201b">4.</text>
-  <text x="92" y="426" text-anchor="start" font-size="14" fill="#22201b">毎週公開しなければ、新機能は競合より遅れてしまう</text>
-  <text x="20" y="452" text-anchor="start" font-size="14" fill="#6f6659">5.</text>
-  <text x="92" y="452" text-anchor="start" font-size="14" fill="#6f6659">同じ担当者が検証とリリース作業の両方を行うので、二つを同時には進められない</text>
-  <text x="92" y="472" text-anchor="start" font-size="14" fill="#6f6659">→ 検証の手順を自動化して、担当者の作業時間を減らす</text>
+  <text x="20" y="399" text-anchor="start" font-size="14" fill="#22201b">3.</text>
+  <text x="92" y="399" text-anchor="start" font-size="14" fill="#22201b">検証をしなければ、障害の原因となる不具合を見つけられない</text>
+  <text x="92" y="419" text-anchor="start" font-size="14" fill="#1d5fa8">→ 検証の期間を二日間に固定する</text>
+  <text x="20" y="445" text-anchor="start" font-size="14" fill="#22201b">4.</text>
+  <text x="92" y="445" text-anchor="start" font-size="14" fill="#22201b">毎週公開しなければ、新機能は競合より遅れてしまう</text>
+  <text x="92" y="465" text-anchor="start" font-size="14" fill="#1d5fa8">→ 公開は月に一度にまとめる</text>
+  <text x="20" y="491" text-anchor="start" font-size="14" fill="#6f6659">5.</text>
+  <text x="92" y="491" text-anchor="start" font-size="14" fill="#6f6659">同じ担当者が検証とリリース作業の両方を行うので、二つを同時には進められない</text>
+  <text x="92" y="511" text-anchor="start" font-size="14" fill="#6f6659">→ 検証の手順を自動化して、担当者の作業時間を減らす</text>
   <rect x="292" y="92" width="20" height="22" fill="#ffffff"/>
   <text x="304" y="106" text-anchor="middle" font-size="14" fill="#6f6659">1</text>
   <rect x="292" y="192" width="20" height="22" fill="#ffffff"/>
   <text x="304" y="208" text-anchor="middle" font-size="14" fill="#22201b">2</text>
   <rect x="628" y="52" width="20" height="22" fill="#ffffff"/>
-  <text x="637" y="67" text-anchor="middle" font-size="14" fill="#6f6659">3</text>
+  <text x="637" y="67" text-anchor="middle" font-size="14" fill="#22201b">3</text>
   <rect x="628" y="232" width="20" height="22" fill="#ffffff"/>
   <text x="637" y="247" text-anchor="middle" font-size="14" fill="#22201b">4</text>
   <rect x="824" y="140" width="20" height="22" fill="#ffffff"/>
   <text x="835" y="157" text-anchor="middle" font-size="14" fill="#6f6659">5</text>
 
-  <rect x="236" y="500" width="28" height="16" rx="4" fill="#f6f8fa" stroke="#6f6659" stroke-width="2.5"/>
-  <text x="275" y="513" font-size="14" fill="#22201b">推測（灰色・破線の枠・「推測」の札。会議では述べられていない）</text>
+  <rect x="236" y="536" width="28" height="16" rx="4" fill="#f6f8fa" stroke="#6f6659" stroke-width="2.5"/>
+  <text x="275" y="549" font-size="14" fill="#22201b">推測（灰色・破線の枠・「推測」の札。会議では述べられていない）</text>
 </svg>

@@ -183,9 +183,9 @@ const MAX_CLOUD_ASSUMPTIONS: usize = 12;
 
 /// Project a validated analysis into the renderer's `cloud` input. An `inferred`
 /// element carries `inferred: true` (the renderer draws the mark); D, D2 and `stated`
-/// elements (including the ones a person grounded) never do. Text is cut to
-/// svg-diagram's 120 units, less the 4 of the prefix an inferred injection of a
-/// stated premise still gets in the renderer.
+/// elements (including the ones a person grounded) never do. Text is cut to the
+/// core's `CLOUD_TEXT_UNITS` (116), so an injection that still gets the renderer's
+/// 4-unit prefix fits svg-diagram's 120.
 pub fn project_cloud(cloud: &CloudDiagram) -> Result<CloudRequest, ProjectionError> {
     if cloud.assumptions.len() > MAX_CLOUD_ASSUMPTIONS {
         return Err(ProjectionError::Limit);
@@ -968,7 +968,21 @@ mod tests {
         let cloud = include_str!("../tests/fixtures/rendered-cloud.svg");
         let tag = |svg: &str| svg.matches(">推測</text>").count();
         assert_eq!(tag(cloud), 5);
-        assert_eq!(cloud.matches("〔推測〕").count(), 1, "injection only");
+        // The four (premise, injection) cases, in the order of the fixture's premises
+        // (ADR 0006 section 6 r9). The injection lines are the ones starting with an arrow.
+        let lines: Vec<&str> = cloud.lines().filter(|line| line.contains(">→ ")).collect();
+        let fill = |line: &str| line.split("fill=\"").nth(1).unwrap()[..7].to_owned();
+        let (accent, grey) = ("#1d5fa8", "#6f6659");
+        assert_eq!(lines.len(), 4);
+        // premise stated, injection inferred: the prefix, not greyed
+        assert!(lines[0].contains("→ 〔推測〕") && fill(lines[0]) == accent);
+        // premise inferred, injection stated: tag only, the injection stays unmuted
+        assert!(!lines[1].contains("〔推測〕") && fill(lines[1]) == accent);
+        // both stated: nothing
+        assert!(!lines[2].contains("〔推測〕") && fill(lines[2]) == accent);
+        // both inferred: the premise's mark covers the injection, no prefix
+        assert!(!lines[3].contains("〔推測〕") && fill(lines[3]) == grey);
+        assert_eq!(cloud.matches("〔推測〕").count(), 1, "one prefix only");
         assert!(cloud.contains("stroke-dasharray=\"6,4\""));
         assert!(cloud.contains("会議では述べられていない"), "legend");
         assert!(valid_svg(cloud));
