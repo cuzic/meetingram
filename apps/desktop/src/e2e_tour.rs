@@ -113,7 +113,9 @@ fn cloud_candidate_script(click: bool) -> String {
     )
 }
 
-/// How many guesses (the 〔推測〕 mark) the drawn conflict cloud shows.
+/// How many guessed boxes and premises (each has a 「推測」 tag; ADR 0006 §6 r9) the
+/// drawn conflict cloud shows. The fixed legend reads 「推測（…」, so the closing
+/// `</text>` right after the tag text keeps it out of the count.
 async fn cloud_marks() -> Option<usize> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     let source = dom::<String>(
@@ -123,7 +125,11 @@ async fn cloud_marks() -> Option<usize> {
     let svg = STANDARD
         .decode(source.strip_prefix("data:image/svg+xml;base64,")?)
         .ok()?;
-    Some(String::from_utf8_lossy(&svg).matches("〔推測〕").count())
+    Some(
+        String::from_utf8_lossy(&svg)
+            .matches(">推測</text>")
+            .count(),
+    )
 }
 
 async fn scroll_to(selector: &str, block: &str) -> TourResult {

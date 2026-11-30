@@ -26,9 +26,6 @@ pub struct Diagram {
 /// The renderer contract version (ADR 0006 section 6). Version 1 is not accepted.
 const CONTRACT_VERSION: u8 = 2;
 
-/// The mark put before an inferred element (4 UTF-16 units; ADR 0006 section 6).
-pub const INFERRED_MARK: &str = "〔推測〕";
-
 /// The request for a conflict cloud: `{version: 2, kind: "cloud", cloud}`.
 #[derive(Serialize)]
 pub struct CloudRequest {
@@ -37,13 +34,22 @@ pub struct CloudRequest {
     cloud: Cloud,
 }
 
+/// A box of the cloud: a bare string when stated, `{text, inferred: true}` when
+/// inferred. The renderer maps `inferred` to the library's marks (ADR 0006 section 6, r9).
+#[derive(Serialize)]
+#[serde(untagged)]
+enum CloudBox {
+    Stated(String),
+    Inferred { text: String, inferred: bool },
+}
+
 #[derive(Serialize)]
 struct Cloud {
-    a: String,
-    b: String,
-    c: String,
-    d: String,
-    d2: String,
+    a: CloudBox,
+    b: CloudBox,
+    c: CloudBox,
+    d: CloudBox,
+    d2: CloudBox,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     assumptions: Vec<CloudArrowAssumption>,
 }
@@ -54,6 +60,13 @@ struct CloudArrowAssumption {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     injection: Option<String>,
+    /// The premise itself is an inference.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    inferred: bool,
+    /// The injection is an inference. The renderer has no mark for the injection alone:
+    /// it prefixes the text unless `inferred` already covers both.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    injection_inferred: bool,
 }
 
 #[derive(Serialize)]
@@ -169,9 +182,10 @@ pub fn project(
 const MAX_CLOUD_ASSUMPTIONS: usize = 12;
 
 /// Project a validated analysis into the renderer's `cloud` input. An `inferred`
-/// element gets the mark in front; D, D2 and `stated` elements (including the ones
-/// a person grounded) never do. The body is cut to 116 UTF-16 units first, so the
-/// marked text never exceeds svg-diagram's 120.
+/// element carries `inferred: true` (the renderer draws the mark); D, D2 and `stated`
+/// elements (including the ones a person grounded) never do. Text is cut to
+/// svg-diagram's 120 units, less the 4 of the prefix an inferred injection of a
+/// stated premise still gets in the renderer.
 pub fn project_cloud(cloud: &CloudDiagram) -> Result<CloudRequest, ProjectionError> {
     if cloud.assumptions.len() > MAX_CLOUD_ASSUMPTIONS {
         return Err(ProjectionError::Limit);
@@ -180,23 +194,28 @@ pub fn project_cloud(cloud: &CloudDiagram) -> Result<CloudRequest, ProjectionErr
     for item in &cloud.assumptions {
         assumptions.push(CloudArrowAssumption {
             on: item.on,
-            text: cloud_text(&item.text, item.basis == Basis::Inferred)?,
+            text: cloud_text(&item.text)?,
             injection: item
                 .injection
                 .as_ref()
-                .map(|injection| cloud_element(injection, true))
+                .map(|injection| cloud_text(&injection.text))
                 .transpose()?,
+            inferred: item.basis == Basis::Inferred,
+            injection_inferred: item
+                .injection
+                .as_ref()
+                .is_some_and(|injection| injection.basis == Basis::Inferred),
         });
     }
     let request = CloudRequest {
         version: CONTRACT_VERSION,
         kind: "cloud",
         cloud: Cloud {
-            a: cloud_element(&cloud.a, true)?,
-            b: cloud_element(&cloud.b, true)?,
-            c: cloud_element(&cloud.c, true)?,
-            d: cloud_element(&cloud.d, false)?,
-            d2: cloud_element(&cloud.d2, false)?,
+            a: cloud_box(&cloud.a, true)?,
+            b: cloud_box(&cloud.b, true)?,
+            c: cloud_box(&cloud.c, true)?,
+            d: cloud_box(&cloud.d, false)?,
+            d2: cloud_box(&cloud.d2, false)?,
             assumptions,
         },
     };
@@ -206,11 +225,19 @@ pub fn project_cloud(cloud: &CloudDiagram) -> Result<CloudRequest, ProjectionErr
     Ok(request)
 }
 
-fn cloud_element(element: &CloudElement, may_mark: bool) -> Result<String, ProjectionError> {
-    cloud_text(&element.text, may_mark && element.basis == Basis::Inferred)
+fn cloud_box(element: &CloudElement, may_mark: bool) -> Result<CloudBox, ProjectionError> {
+    let text = cloud_text(&element.text)?;
+    Ok(if may_mark && element.basis == Basis::Inferred {
+        CloudBox::Inferred {
+            text,
+            inferred: true,
+        }
+    } else {
+        CloudBox::Stated(text)
+    })
 }
 
-fn cloud_text(text: &str, mark: bool) -> Result<String, ProjectionError> {
+fn cloud_text(text: &str) -> Result<String, ProjectionError> {
     let plain: String = text
         .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
@@ -219,11 +246,7 @@ fn cloud_text(text: &str, mark: bool) -> Result<String, ProjectionError> {
     if body.is_empty() {
         return Err(ProjectionError::Empty);
     }
-    Ok(if mark {
-        format!("{INFERRED_MARK}{body}")
-    } else {
-        body.to_owned()
-    })
+    Ok(body.to_owned())
 }
 
 fn check_limit(label: &str, depth: usize, remaining: &mut usize) -> Result<(), ProjectionError> {
@@ -823,7 +846,10 @@ mod tests {
         assert_eq!(json["version"], 2);
         assert_eq!(json["kind"], "cloud");
         let cloud = &json["cloud"];
-        assert_eq!(cloud["a"], "〔推測〕共通の目的");
+        assert_eq!(
+            cloud["a"],
+            serde_json::json!({"text": "共通の目的", "inferred": true})
+        );
         assert_eq!(cloud["b"], "言われた要望");
         // A person's grounding makes it stated: the mark is gone.
         assert_eq!(cloud["c"], "人が根拠を付けた要望");
@@ -831,17 +857,25 @@ mod tests {
         assert_eq!(cloud["d2"], "案その2");
         let assumptions = cloud["assumptions"].as_array().unwrap();
         assert_eq!(assumptions[0]["on"], "ab");
-        assert_eq!(assumptions[0]["text"], "〔推測〕推測の前提");
-        assert_eq!(assumptions[0]["injection"], "〔推測〕推測の打ち手");
+        assert_eq!(assumptions[0]["text"], "推測の前提");
+        assert_eq!(assumptions[0]["inferred"], true);
+        assert_eq!(assumptions[0]["injection"], "推測の打ち手");
+        assert_eq!(assumptions[0]["injection_inferred"], true);
         assert_eq!(assumptions[1]["on"], "dd");
         assert_eq!(assumptions[1]["text"], "言われた前提");
         assert_eq!(assumptions[1]["injection"], "言われた打ち手");
+        // Stated: the flags are absent, not false.
+        assert!(assumptions[1].get("inferred").is_none());
+        assert!(assumptions[1].get("injection_inferred").is_none());
     }
 
     #[test]
-    fn marked_text_cut_at_116_units_never_exceeds_120() {
-        assert_eq!(INFERRED_MARK.encode_utf16().count(), 4);
-        // Surrogate pairs (2 units each) and a pair straddling the cut.
+    fn cut_text_leaves_room_for_the_injection_prefix() {
+        // The renderer prefixes an inferred injection of a stated premise with a
+        // 4-unit mark, so every text is cut to 116. Surrogate pairs (2 units each)
+        // and a pair straddling the cut.
+        let prefix = "〔推測〕";
+        assert_eq!(prefix.encode_utf16().count(), 4);
         for body in [
             "あ".repeat(200),
             "𠮷".repeat(100),
@@ -850,29 +884,25 @@ mod tests {
             let mut value = serde_json::to_value(sample_cloud()).unwrap();
             value["a"]["text"] = body.clone().into();
             value["d"]["text"] = body.clone().into();
-            value["assumptions"][0]["text"] = body.clone().into();
-            value["assumptions"][0]["injection"]["text"] = body.into();
+            value["assumptions"][1]["injection"]["text"] = body.clone().into();
+            value["assumptions"][1]["injection"]["basis"] = "inferred".into();
             let json = serde_json::to_value(project_cloud(&cloud_json(value)).unwrap()).unwrap();
             let texts = [
-                &json["cloud"]["a"],
-                &json["cloud"]["d"],
-                &json["cloud"]["assumptions"][0]["text"],
-                &json["cloud"]["assumptions"][0]["injection"],
+                json["cloud"]["a"]["text"].as_str().unwrap(),
+                json["cloud"]["d"].as_str().unwrap(),
+                json["cloud"]["assumptions"][1]["injection"]
+                    .as_str()
+                    .unwrap(),
             ];
             for text in texts {
-                let units = text.as_str().unwrap().encode_utf16().count();
-                assert!(units <= 120, "{units}");
+                let units = text.encode_utf16().count();
+                assert!(units <= CLOUD_TEXT_UNITS, "{units}");
+                assert!(units + 4 <= 120);
+                assert!(!text.starts_with(prefix), "the projection adds no prefix");
             }
-            // The marked one is the cut body plus 4 units; the unmarked D has no mark.
-            assert!(json["cloud"]["a"]
-                .as_str()
-                .unwrap()
-                .starts_with(INFERRED_MARK));
-            assert!(!json["cloud"]["d"]
-                .as_str()
-                .unwrap()
-                .starts_with(INFERRED_MARK));
-            assert!(json["cloud"]["d"].as_str().unwrap().encode_utf16().count() <= 116);
+            // The stated premise with an inferred injection: only the injection flag.
+            assert!(json["cloud"]["assumptions"][1].get("inferred").is_none());
+            assert_eq!(json["cloud"]["assumptions"][1]["injection_inferred"], true);
         }
     }
 
@@ -921,13 +951,29 @@ mod tests {
             ("<text ", "<text font-family=\"serif\" "),
             ("<text ", "<text transform=\"rotate(3)\" "),
             ("<path ", "<path stroke-opacity=\"0.5\" "),
-            ("fill=\"#dce9f7\"", "fill=\"url(#grad)\""),
+            ("fill=\"#f6f8fa\"", "fill=\"url(#grad)\""),
             ("<title ", "<desc xml:space=\"preserve\" "),
         ] {
             assert!(cloud.contains(from), "{from}");
             let changed = cloud.replacen(from, to, 1);
             assert!(!valid_svg(&changed), "{to}");
         }
+    }
+
+    /// The marks of an inferred element (ADR 0006 §6 r9): the pinned figure has two
+    /// inferred boxes and three inferred premises, each with a 「推測」 tag, and dashed
+    /// frames. The prefix is gone except on the injection of a stated premise.
+    #[test]
+    fn pinned_cloud_shows_tags_dashed_frames_and_the_legend() {
+        let cloud = include_str!("../tests/fixtures/rendered-cloud.svg");
+        let tag = |svg: &str| svg.matches(">推測</text>").count();
+        assert_eq!(tag(cloud), 5);
+        assert_eq!(cloud.matches("〔推測〕").count(), 1, "injection only");
+        assert!(cloud.contains("stroke-dasharray=\"6,4\""));
+        assert!(cloud.contains("会議では述べられていない"), "legend");
+        assert!(valid_svg(cloud));
+        // The allow-list does not take a dash pattern the emitter never writes.
+        assert!(!valid_svg(&cloud.replacen("6,4", "6,4,2", 1)));
     }
 
     /// A cloud with the most premises and long text (8 premises with injections, 110
@@ -970,6 +1016,12 @@ mod tests {
                 { version: 2, kind: 'cloud', cloud: { ...cloud, d2: 'x'.repeat(121) } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'zz', text: 't' }] } },
                 { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: Array(13).fill({ on: 'ab', text: 't' }) } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, a: { text: 'a', inferred: 'yes' } } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, a: { inferred: true } } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'ab', text: 't', inferred: 1 }] } },
+                { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'ab', text: 't', injection: 'i', injection_inferred: 'x' }] } },
+                // An injection that gets the 4-unit prefix has 116 units at most.
+                { version: 2, kind: 'cloud', cloud: { ...cloud, assumptions: [{ on: 'ab', text: 't', injection: 'x'.repeat(117), injection_inferred: true }] } },
               ]) out.push(await render(request));
               console.log(JSON.stringify(out));
             })();
@@ -980,7 +1032,7 @@ mod tests {
             .expect("node is needed to run the bundled renderer (the CI Linux job installs it)");
         assert!(output.status.success(), "node failed");
         let results: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(results.len(), 9);
+        assert_eq!(results.len(), 14);
         for result in results {
             assert_eq!(result, serde_json::json!({"error": "invalid_input"}));
         }
