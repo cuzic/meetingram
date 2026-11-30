@@ -24,10 +24,20 @@ const LEGEND = [
   { label: '未回答の問い（赤）', tone: 'danger' },
   { label: '要確認（薄い箱。確信度が低い）', tone: 'muted' },
 ] as const;
+// The cloud's legend, also fixed text (ADR 0006 §6 r9).
+const CLOUD_LEGEND = [
+  { label: '推測（灰色・破線の枠・「推測」の札。会議では述べられていない）', tone: 'muted' },
+] as const;
+// The mark on an inferred element (ADR 0006 §6 r9); svg-diagram's names stay in this file.
+const INFERRED_TAG = '推測';
+const INFERRED_PREFIX = '〔推測〕';
 const ARROWS = ['ab', 'ac', 'bd', 'cd', 'dd'] as const;
 type Arrow = (typeof ARROWS)[number];
-type CloudAssumption = { on: Arrow; text: string; injection?: string };
-type CloudInput = { a: string; b: string; c: string; d: string; d2: string; assumptions?: CloudAssumption[] };
+// The app's request: a box is a string or {text, inferred}; an assumption says
+// whether it, and separately its injection, is an inference (not a library name).
+type CloudBox = string | { text: string; inferred?: boolean };
+type CloudAssumption = { on: Arrow; text: string; injection?: string; inferred?: boolean; injection_inferred?: boolean };
+type CloudInput = { a: CloudBox; b: CloudBox; c: CloudBox; d: CloudBox; d2: CloudBox; assumptions?: CloudAssumption[] };
 // The contract is version 2 only: a version 1 request is rejected.
 type Request = { version: 2; kind: 'map'; root: Branch } | { version: 2; kind: 'cloud'; cloud: CloudInput };
 // svg-diagram's cloud() takes at most 120 UTF-16 units per box and 12 assumptions.
@@ -70,27 +80,74 @@ function depth(branch: Branch): number {
 
 let active = false;
 
-const validText = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= CLOUD_UNITS;
+const validText = (value: unknown, max = CLOUD_UNITS): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= max;
+
+// A flag is absent, true or false; anything else is outside the contract.
+const validFlag = (value: unknown): value is boolean | undefined => value === undefined || typeof value === 'boolean';
+
+const INFERRED_BOX = { tone: 'muted', dashed: true, tags: [{ text: INFERRED_TAG, tone: 'muted' }] } as const;
+const INFERRED_ASSUMPTION = { tone: 'muted', tags: [{ text: INFERRED_TAG, tone: 'muted' }] } as const;
+
+// The library's box: a string when stated, the mark's options when inferred.
+const libBox = (box: CloudBox) => {
+  if (typeof box === 'string') return box;
+  return box.inferred ? { text: box.text, ...INFERRED_BOX } : box.text;
+};
+
+// The library's muted tone greys the injection line along with the number and body,
+// and has no mark for the injection alone. So, by (premise, injection):
+//   inferred, inferred or absent -> muted tone and the tag
+//   inferred, stated             -> the tag only (the stated injection stays unmuted)
+//   stated, inferred             -> the 〔推測〕 prefix on the injection
+//   stated, stated               -> nothing
+const libAssumption = (item: CloudAssumption) => {
+  const injectionInferred = item.injection !== undefined && item.injection_inferred === true;
+  const injectionStated = item.injection !== undefined && !injectionInferred;
+  const prefixed = injectionInferred && item.inferred !== true;
+  const mark = item.inferred ? (injectionStated ? { tags: INFERRED_ASSUMPTION.tags } : INFERRED_ASSUMPTION) : {};
+  return {
+    on: item.on,
+    text: item.text,
+    ...(item.injection === undefined ? {} : { injection: prefixed ? INFERRED_PREFIX + item.injection : item.injection }),
+    ...mark,
+  };
+};
 
 // Returns the cleaned input, or null when anything is outside the contract.
 function sanitizeCloud(input: CloudInput): CloudInput | null {
   if (!input || typeof input !== 'object') return null;
   const { a, b, c, d, d2, assumptions } = input;
-  if (![a, b, c, d, d2].every(validText)) return null;
+  const boxes: CloudBox[] = [];
+  for (const box of [a, b, c, d, d2]) {
+    if (typeof box === 'string') {
+      if (!validText(box)) return null;
+      boxes.push(box);
+    } else if (box && typeof box === 'object' && validText(box.text) && validFlag(box.inferred)) {
+      boxes.push({ text: box.text, ...(box.inferred === undefined ? {} : { inferred: box.inferred }) });
+    } else {
+      return null;
+    }
+  }
   const list = Array.isArray(assumptions) ? assumptions : [];
   if (list.length > CLOUD_ASSUMPTIONS) return null;
   const clean: CloudAssumption[] = [];
   for (const item of list) {
     if (!item || !oneOf(ARROWS, item.on) || !validText(item.text)) return null;
-    if (item.injection !== undefined && !validText(item.injection)) return null;
+    if (!validFlag(item.inferred) || !validFlag(item.injection_inferred)) return null;
+    // The prefix of an inferred injection of a stated assumption takes 4 units.
+    const room = item.injection_inferred && !item.inferred ? CLOUD_UNITS - INFERRED_PREFIX.length : CLOUD_UNITS;
+    if (item.injection !== undefined && !validText(item.injection, room)) return null;
     clean.push({
       on: item.on,
       text: item.text,
       ...(item.injection === undefined ? {} : { injection: item.injection }),
+      ...(item.inferred === undefined ? {} : { inferred: item.inferred }),
+      ...(item.injection_inferred === undefined ? {} : { injection_inferred: item.injection_inferred }),
     });
   }
-  return { a, b, c, d, d2, ...(clean.length ? { assumptions: clean } : {}) };
+  const [ca, cb, cc, cd, cd2] = boxes;
+  return { a: ca, b: cb, c: cc, d: cd, d2: cd2, ...(clean.length ? { assumptions: clean } : {}) };
 }
 
 async function render(request: Request) {
@@ -109,8 +166,11 @@ async function render(request: Request) {
       const build = (width: number) => {
         if (cleanCloud) {
           const { a, b, c, d, d2, assumptions } = cleanCloud;
+          const libBoxes = { a: libBox(a), b: libBox(b), c: libBox(c), d: libBox(d), d2: libBox(d2) };
+          const libAssumptions = assumptions?.map(libAssumption);
           return diagram({ title: '対立解消図', appearance: 'light', theme: 'blue', wrap: 'bunsetsu-soft', width, maxWidth: width })
-            .add(cloud({ a, b, c, d, d2 }, { maxNodeW: Math.floor((width - 220) / 3), ...(assumptions ? { assumptions } : {}) }));
+            .add(cloud(libBoxes, { maxNodeW: Math.floor((width - 220) / 3), ...(libAssumptions ? { assumptions: libAssumptions } : {}) }))
+            .add(legend([...CLOUD_LEGEND]));
         }
         // A right-facing mindmap needs room for each column. The app scrolls the
         // resulting image at its native scale, so the default 940px is a floor.

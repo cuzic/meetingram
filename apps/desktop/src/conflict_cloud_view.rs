@@ -723,7 +723,7 @@ pub(super) fn ConflictCloud(session_id: SessionId) -> Element {
                                         }
                                     }
                             }
-                            p { class: "hint", "推測: 会議では述べられていない。LLM が補った（図では文頭に〔推測〕が付きます）" }
+                            p { class: "hint", "推測: 会議では述べられていない。LLM が補った（図では灰色で、「推測」の札が付きます。箱は枠が破線になります）" }
                             p { class: "hint", "推測 {guesses} 件 · 人が根拠を付けた {grounded} 件" }
                             {
                                 let mut ask_delete = act.clone();
